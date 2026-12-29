@@ -16,6 +16,8 @@ export class RenderPipeline {
   private profile: QualityProfile | null = null;
   private scene: THREE.Scene;
   private camera: THREE.Camera;
+  /** Replaces the post-processing chain (WebXR renders straight to the headset). */
+  override: ((scene: THREE.Scene) => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement, scene: THREE.Scene, camera: THREE.Camera) {
     this.scene = scene;
@@ -64,6 +66,7 @@ export class RenderPipeline {
   }
 
   resize() {
+    if (this.renderer.xr.isPresenting) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
@@ -74,6 +77,7 @@ export class RenderPipeline {
   }
 
   render() {
+    if (this.override) return this.override(this.scene);
     this.renderer.shadowMap.needsUpdate = true;
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);

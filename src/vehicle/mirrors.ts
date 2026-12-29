@@ -18,6 +18,8 @@ export class MirrorSystem {
   private panels: Record<MirrorKey, THREE.Mesh>;
   private frames: Record<MirrorKey, THREE.Mesh>;
   everyNth = 1;
+  /** VR: decides which single mirror to render this frame. */
+  scheduler: (() => MirrorKey | null) | null = null;
 
   constructor(resolution: number) {
     const mk = (w: number, h: number) =>
@@ -76,6 +78,19 @@ export class MirrorSystem {
 
   /** Render the mirrors needed this frame. */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, car: PlayerCar, need: { cockpit: boolean; glance: GlanceTarget }) {
+    if (this.scheduler) {
+      const k = this.scheduler();
+      if (!k) return;
+      this.place(car);
+      const prev = renderer.getRenderTarget();
+      const xr = renderer.xr.enabled;
+      renderer.xr.enabled = false;
+      renderer.setRenderTarget(this.targets[k]);
+      renderer.render(scene, this.cams[k]);
+      renderer.setRenderTarget(prev);
+      renderer.xr.enabled = xr;
+      return;
+    }
     this.frame++;
     const wantAll = need.cockpit;
     const glanceKey: MirrorKey | null =
@@ -130,6 +145,13 @@ export class MirrorSystem {
     renderer.clearDepth();
     renderer.render(this.overlayScene, this.overlayCam);
     renderer.autoClear = auto;
+  }
+
+  setFar(far: number | null) {
+    for (const k of ['left', 'right', 'rear'] as const) {
+      this.cams[k].far = far ?? (k === 'rear' ? 300 : 260);
+      this.cams[k].updateProjectionMatrix();
+    }
   }
 
   setResolution(r: number) {

@@ -21,18 +21,20 @@ import { experiment } from './coach/experiment';
 import { exportExperimentSession, telemetryCsv } from './ui/sessionExport';
 import { TIME_LABEL, WEATHER_LABEL } from './world/environment';
 import { abortDrive, finishDrive, practiceActive } from './psych/ui';
+import { VrManager, type VrHost } from './vr/manager';
 
 type Mode = 'menu' | 'loading' | 'driving';
 
-class App implements AppApi, HostSource {
+class App implements AppApi, HostSource, VrHost {
   private host = document.getElementById('app')!;
   private canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   private camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 4500);
   private placeholder = new THREE.Scene();
   pipeline: RenderPipeline;
-  private input = new Input();
+  input = new Input();
   readonly head = new HeadTracker();
-  private hud: Hud;
+  hud: Hud;
+  vr: VrManager | null = null;
   private screens: Screens;
   private bundles = new Map<'training' | 'city', WorldBundle>();
   private bundle: WorldBundle | null = null;
@@ -109,7 +111,42 @@ class App implements AppApi, HostSource {
     // Build the city in the background for the animated menu (deferred while the dashboard is up).
     // Phones skip it: they are mostly companion displays, and a drive builds its map on demand anyway.
     if (!this.suspended && !this.isPhone) this.buildMenuCity();
+    this.vr = new VrManager(this);
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // ——————————————————————————— VR hooks ———————————————————————————
+
+  vrLoading() {
+    return this.mode === 'loading';
+  }
+
+  vrApplyQuality(q: ReturnType<typeof qualityProfile>) {
+    for (const b of this.bundles.values()) b.applyQuality(q);
+    this.session?.applyQuality(q);
+  }
+
+  vrCloseDesktopUi() {
+    this.screens.closeOverlay();
+    if (this.session) this.screens.hideMenus();
+    else if (this.screens.pageBusy) {
+      // A DOM practice test cannot be seen inside the headset
+      this.screens.hideMenus();
+      this.screens.show('main');
+    }
+  }
+
+  vrEnded() {
+    this.qualityChanged();
+    this.last = performance.now();
+    const s = this.session;
+    if (s && !s.ended) {
+      this.screens.hideMenus();
+      this.screens.pauseMenu();
+    } else if (!s) {
+      this.useMenuBackground();
+      this.screens.refresh();
+    }
   }
 
   private buildMenuCity() {
@@ -132,7 +169,7 @@ class App implements AppApi, HostSource {
       b = undefined;
     }
     if (!b) {
-      b = new WorldBundle(id, this.pipeline.renderer, qualityProfile(settings.get().quality), province);
+      b = new WorldBundle(id, this.pipeline.renderer, this.vr?.quality ?? qualityProfile(settings.get().quality), province);
       this.bundles.set(id, b);
     }
     return b;
@@ -176,7 +213,7 @@ class App implements AppApi, HostSource {
       const b = this.getBundle(cfg.mapId);
       this.bundle = b;
       this.pipeline.setScene(b.scene);
-      const q = qualityProfile(settings.get().quality);
+      const q = this.vr?.quality ?? qualityProfile(settings.get().quality);
       this.session = new Session(b, cfg, {
         pipeline: this.pipeline,
         camera: this.camera,
@@ -322,6 +359,7 @@ class App implements AppApi, HostSource {
       onMenu: () => this.quitToMenu(),
       csv: () => telemetryCsv(d, s.csv()),
     };
+    this.vr?.onReport(d, actions);
     // Control condition: no scores or report — just a neutral end screen (files are still exported)
     if (s.quiet) this.screens.experimentDone(d, actions);
     else renderReport(this.screens.report(), d, s.bundle.mapRenderer, actions);
@@ -390,6 +428,7 @@ class App implements AppApi, HostSource {
 
   private frame(t: number) {
     requestAnimationFrame((tt) => this.frame(tt));
+    if (this.vr?.active) return; // the headset drives its own loop
     const dt = Math.max(0, Math.min(0.1, (t - this.last) / 1000));
     this.last = t;
     // Companion dashboard up, or a menu overlay (e.g. the QR scanner) covering the animated city: save the GPU

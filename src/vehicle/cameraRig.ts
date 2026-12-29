@@ -42,6 +42,8 @@ export class CameraRig {
   shake = 0;
   zoom = 1;
   private fovScale = 1;
+  /** Takes over head pose and glance detection (VR headset). */
+  override: ((dt: number, car: PlayerCar, dyn: VehicleDynamics) => void) | null = null;
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
@@ -109,6 +111,7 @@ export class CameraRig {
     const cam = this.camera;
     const root = car.root;
     root.updateMatrixWorld(true);
+    if (this.override) return this.override(dt, car, dyn);
 
     // ——— Head orientation (used in interior views, and for glance detection everywhere) ———
     const target = this.glanceAngles(car, look.glance);
