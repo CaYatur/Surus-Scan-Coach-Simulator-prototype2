@@ -1,6 +1,7 @@
 import { angleDiff, mulberry32 } from '../core/math';
 
-import type { Lane } from '../world/roadNetwork';
+import type { Connector, Lane, RoadNetwork } from '../world/roadNetwork';
+import { hasPriority } from '../world/roadRules';
 import type { Constraint, MissionDef, MissionHost, Step, StepCtx } from './mission';
 
 // ———————————————————————————— step library ————————————————————————————
@@ -401,7 +402,69 @@ export function emergencyEvent(title: string): Step {
   };
 }
 
+const DIRS4 = ['N', 'E', 'S', 'W'] as const;
+const at = (lane: Lane, s: number) => {
+  const p = { x: 0, z: 0, h: 0 };
+  lane.path.sample(Math.max(6, Math.min(lane.path.length - 8, s)), p);
+  return p;
+};
+
+/** Side-road approaches to a main road, nearest to the map spawn first. */
+export function priorityApproaches(net: RoadNetwork): { lane: Lane; out: Connector }[] {
+  const sp = net.map.spawn;
+  const res: { lane: Lane; out: Connector; d: number }[] = [];
+  for (const lane of net.lanes) {
+    const node = lane.endNode;
+    if (lane.index !== 0 || !node.priority || hasPriority(node, lane.arm) || lane.path.length < 70) continue;
+    const out = lane.outs.find((c) => c.turn === 'R' && c.to.edge.role === 'anayol' && c.to.path.length > 60) ?? lane.outs.find((c) => c.to.edge.role === 'anayol' && c.to.path.length > 60);
+    if (out) res.push({ lane, out, d: Math.hypot(node.x - sp.x, node.z - sp.z) });
+  }
+  return res.sort((a, b) => a.d - b.d);
+}
+
+/** Approach a priority junction from a side road while traffic passes on the main road. */
+export function priorityJoin(title: string, lane: Lane, out: Connector): Step {
+  let res = '';
+  const goal = at(out.to, 35);
+  const node = lane.endNode;
+  return {
+    title,
+    hint: 'Tali yoldasınız. Kavşağa yaklaşırken yavaşlayın, iki yana bakın ve anayoldaki araçlara yol verin.',
+    voice: 'Tali yoldan anayola katılacaksınız. Geçiş hakkı anayoldaki araçlarda.',
+    start(h, c) {
+      c.data.f0 = h.monitor.stats.priority.failed;
+      c.data.y0 = h.monitor.stats.priority.yielded;
+      h.navigate(goal.x, goal.z, out.to.edge.name);
+      h.marker('goal', goal.x, goal.z, { kind: 'beacon', color: 0xe6b422, label: 'Anayol' });
+    },
+    update(h, dt, c) {
+      const p = h.player();
+      const d = Math.hypot(p.x - node.x, p.z - node.z);
+      n(c, 'cool', n(c, 'cool') - dt);
+      if (!c.data.passed && d < 55 && n(c, 'sent') < 3 && n(c, 'cool') <= 0) {
+        const arms = DIRS4.filter((a) => hasPriority(node, a)).map((a) => h.net.incomingLanes(node, a)[0]).filter((l) => l && l.path.length > 60);
+        const l = arms[n(c, 'sent') % Math.max(1, arms.length)];
+        if (l && h.traffic.spawnAt(l, l.path.length - Math.min(l.path.length - 8, 75), 0.85)) n(c, 'sent', n(c, 'sent') + 1);
+        n(c, 'cool', 3.5);
+      }
+      const s = h.monitor.lastStopLine;
+      if (s && s.node === node.id) c.data.passed = 1;
+      if (Math.hypot(p.x - goal.x, p.z - goal.z) > 16) return null;
+      const st = h.monitor.stats.priority;
+      res = st.failed > (c.data.f0 as number) ? `${out.to.edge.name}: geçiş hakkı ihlali ✗` : st.yielded > (c.data.y0 as number) ? `${out.to.edge.name}: yol verildi ✓` : `${out.to.edge.name}: güvenli katılım ✓`;
+      return 'done';
+    },
+    end(h) {
+      h.clearMarker('goal');
+    },
+    result: () => res,
+  };
+}
+
 // ———————————————————————————— constraints ————————————————————————————
+
+const rightOfWay = (): Constraint => ({ title: 'Geçiş hakkına uy', ok: (h) => h.monitor.count('yield_fail') === 0 });
+const obeySigns = (): Constraint => ({ title: 'Trafik levhalarına uy', ok: (h) => h.monitor.stats.signRules.violations === 0 });
 
 const noRedLight = (): Constraint => ({ title: 'Kırmızı ışık ihlali yok', ok: (h) => h.monitor.stats.redLights === 0 });
 const noCollision = (fatal = false): Constraint => ({
@@ -770,6 +833,43 @@ export const MISSIONS: MissionDef[] = [
     skills: ['Levha okuma', 'Hız bölgeleri', 'Korna yasağı'],
     steps: (h) => [driveToLandmark(h, 'carsi', '🛍️ Yaya öncelikli çarşıdan geç (20 km/h)'), driveToLandmark(h, 'hastane', '🏥 Hastane bölgesi (30 km/h, korna yasak)'), driveToLandmark(h, 'okul', '🏫 Okul bölgesi (30 km/h)', { stop: true })],
     constraints: () => [zoneRules(), noHorn(), noPedHit()],
+  },
+  {
+    id: 'priority-road',
+    title: 'Anayol ve Tali Yol',
+    subtitle: 'Geçiş hakkı ve levhalar',
+    description: 'Tali yoldan başlıyorsun. Işıksız kavşaklarda anayoldaki araçlara yol vererek katıl, sonra anayolda ilerle. Dönüş ve sollama yasaklarına dikkat et.',
+    map: 'city',
+    icon: '🔶',
+    difficulty: 2,
+    minutes: 6,
+    category: 'city',
+    conditions: { time: 'noon', weather: 'clear', traffic: 1.1 },
+    skills: ['Geçiş hakkı', 'Kavşak taraması', 'Levha okuma'],
+    spawnFor: (net) => {
+      const a = priorityApproaches(net)[0];
+      if (!a) return null;
+      const p = at(a.lane, a.lane.path.length - 80);
+      return { x: p.x, z: p.z, heading: p.h };
+    },
+    steps: (h) => {
+      const all = priorityApproaches(h.net);
+      const first = all[0];
+      if (!first) return [driveToLandmark(h, 'meydan')];
+      const steps = [priorityJoin('🔶 Tali yoldan anayola katıl', first.lane, first.out)];
+      const second = all.find((a) => {
+        const d = Math.hypot(a.lane.endNode.x - first.lane.endNode.x, a.lane.endNode.z - first.lane.endNode.z);
+        return d > 150 && d < 600 && a.lane.edge.name !== first.lane.edge.name;
+      });
+      if (second) {
+        const p = at(second.lane, 15);
+        steps.push(driveTo(`${second.lane.edge.name} (tali yol) üzerine git`, p.x, p.z, second.lane.edge.name, { radius: 12 }));
+        steps.push(priorityJoin('🔶 İkinci öncelikli kavşak', second.lane, second.out));
+      }
+      steps.push(driveToLandmark(h, 'meydan', '🏛️ Belediye Meydanı\'na git'));
+      return steps;
+    },
+    constraints: () => [rightOfWay(), obeySigns(), noCollision()],
   },
   {
     id: 'ambulance',

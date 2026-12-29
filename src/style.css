@@ -3370,3 +3370,129 @@ body.companion-on #app {
   .sess-detail .bar-row { grid-template-columns: minmax(0, 1fr) 48px; }
   .sess-detail .bar-row .br-track { grid-column: 1 / -1; }
 }
+
+/* ——— HUD chips ——— */
+.hud-br {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.hud-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 280px;
+}
+.hud-chip {
+  padding: 6px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+  text-align: right;
+}
+.hud-chip small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.hud-chip.main {
+  border-color: #e6c35c;
+}
+.hud-chip.good b {
+  color: var(--good);
+}
+.hud-chip.warn b {
+  color: var(--warn);
+}
+.hud-chip.bad b {
+  color: var(--bad);
+}
+.headway small {
+  color: var(--muted);
+}
+
+/* ——— Sign quiz ——— */
+.sign-intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.sign-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+.sign-item {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-align: left;
+}
+.sign-item canvas {
+  width: 56px;
+  height: 56px;
+  flex: none;
+}
+.sign-item small {
+  display: block;
+  color: var(--muted);
+}
+.quiz-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 640px;
+  margin: 0 auto;
+  text-align: center;
+}
+.quiz-face {
+  width: 160px;
+  height: 160px;
+}
+.quiz-opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+.btn.ok {
+  border-color: var(--good);
+  background: rgba(76, 208, 125, 0.25);
+  opacity: 1;
+}
+.btn.no {
+  border-color: var(--bad);
+  background: rgba(240, 84, 79, 0.25);
+  opacity: 1;
+}
+.map-legend {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.map-legend i {
+  display: inline-block;
+  width: 18px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
+.row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}

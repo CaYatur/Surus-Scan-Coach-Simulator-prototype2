@@ -77,6 +77,15 @@ function extraCards(d: ReportData): string {
       <tr><td>Gerekenin altında</td><td>${fs.below.toFixed(0)} sn / ${st.followTime.toFixed(0)} sn</td></tr>
     </tbody></table><p class="muted small">Kural: hızın (km/h) yarısı kadar metre, en az bir araç boyu; ıslak zeminde %50 fazla.</p></div>`);
   }
+  if (st.priority.total || st.signRules.seen) {
+    cards.push(`<div class="card"><h3>🔶 Anayol / tali yol ve levhalar</h3><table class="tbl"><tbody>
+      <tr><td>Öncelikli kavşak geçişi</td><td>${st.priority.total}</td></tr>
+      <tr><td>Yol verilen</td><td>${st.priority.yielded}</td></tr>
+      <tr><td>Geçiş hakkı ihlali</td><td>${st.priority.failed}</td></tr>
+      <tr><td>Karşılaşılan levha kuralı</td><td>${st.signRules.seen}</td></tr>
+      <tr><td>Levha ihlali</td><td>${st.signRules.violations}</td></tr>
+    </tbody></table></div>`);
+  }
   // @extra-cards
   return cards.length ? `<div class="grid2">${cards.join('')}</div>` : '';
 }

@@ -73,6 +73,10 @@ export type EventKind =
   | 'no_mirror_need'
   | 'mirror_excess'
   | 'mirror_long'
+  | 'yield_ok'
+  | 'turn_banned'
+  | 'overtake_banned'
+  | 'park_banned'
   | 'stopline_over';
 
 export type CoachEvent = {
@@ -145,6 +149,10 @@ export const EVENT_META: Record<EventKind, { label: string; component: Component
   stall: { label: 'Motor stop etti', component: 'puruzsuzluk', severity: 'minor' },
   zone_speeding: { label: 'Özel bölgede hız ihlali', component: 'kural', severity: 'major' },
   stopline_over: { label: 'Durma çizgisi aşıldı', component: 'kural', severity: 'minor' },
+  yield_ok: { label: 'Geçiş hakkına uyuldu', component: 'kural', severity: 'positive' },
+  turn_banned: { label: 'Yasak dönüş / mecburi yöne uymama', component: 'kural', severity: 'major' },
+  overtake_banned: { label: 'Sollama yasağı ihlali', component: 'kural', severity: 'major' },
+  park_banned: { label: 'Yasak yerde durma / park', component: 'kural', severity: 'minor' },
   no_mirror_need: { label: 'Gereken durumda ayna kontrolü yok', component: 'tarama', severity: 'info' },
   mirror_excess: { label: 'Gereksiz sık ayna kontrolü', component: 'tarama', severity: 'minor' },
   mirror_long: { label: 'Aynaya çok uzun bakış', component: 'tarama', severity: 'minor' },

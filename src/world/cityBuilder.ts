@@ -1,3 +1,4 @@
+import { rulesAt } from './roadRules';
 import * as THREE from 'three';
 import { angleDiff, mulberry32, randRange, type Rng } from '../core/math';
 import type { MapDef } from './mapDefs';
@@ -584,6 +585,19 @@ export class CityWorld {
         buildGantry(RB, e, lane.dir === 1 ? sLane : e.length - sLane, (Math.sign(lane.lateral) || 1) as 1 | -1, lines);
       }
     }
+    // Cones along road-works stretches (on the kerb side, clear of the travel lane)
+    for (const r of this.net.rules.rules) {
+      if (r.kind !== 'roadWorks') continue;
+      const e = r.edge;
+      const outer = e.spec.median / 2 + e.spec.lanes * e.spec.laneWidth;
+      const lat = e.spec.parking > 0 ? outer + 0.6 : e.halfWidth + 0.35;
+      const y = e.spec.parking > 0 ? 0 : CURB_H;
+      for (let s = r.s0 + 4; s < r.s1; s += 8) {
+        const p = ep(e, r.dir === 1 ? s : e.length - s, r.dir * lat, y);
+        RB.ctx.cones.push({ x: p.x, z: p.z, rot: 0, y });
+      }
+    }
+    this.buildDirectionBoards(RB);
     const town = this.map.town;
     if (!town) return;
     for (const e of this.net.edges) {
@@ -600,6 +614,43 @@ export class CityWorld {
           const faceH = lane.heading + Math.PI;
           buildPostBoard(RB, spot.x, spot.z, faceH, town.name, 3.4, 1.1, entering ? '#f5d23a' : '#f1efe6', entering ? '#111111' : '#b71c1c');
         }
+      }
+    }
+  }
+
+  /** Roadside direction boards on main roads: nearest landmark ahead and the town centre. */
+  private buildDirectionBoards(RB: RoadBuild) {
+    if (!this.map.signedRules) return;
+    let count = 0;
+    const placed: { x: number; z: number }[] = [];
+    for (const e of this.net.edges) {
+      if (e.role !== 'anayol' || e.cls === 'highway' || e.length < 95) continue;
+      for (const lanes of [e.lanesFwd, e.lanesBwd]) {
+        const lane = lanes[0];
+        if (!lane || count >= 36 || lane.endNode.armCount < 3) continue;
+        const fx = Math.sin(lane.heading);
+        const fz = Math.cos(lane.heading);
+        if (placed.some((p) => Math.hypot(p.x - e.cx, p.z - e.cz) < 220)) continue;
+        let best: { text: string; d: number } | null = null;
+        for (const lm of this.map.landmarks) {
+          const dx = lm.x - e.cx;
+          const dz = lm.z - e.cz;
+          const along = dx * fx + dz * fz;
+          const right = -dx * fz + dz * fx;
+          const d = Math.hypot(dx, dz);
+          if (along < 60 || d > 900 || (best && d > best.d)) continue;
+          const name = lm.name.toLocaleUpperCase('tr-TR');
+          const text = Math.abs(right) < along * 0.5 ? `↑ ${name}` : right > 0 ? `${name} →` : `← ${name}`;
+          best = { text, d };
+        }
+        if (!best) continue;
+        const side = Math.sign(lane.lateral) || 1;
+        const sl = e.length - 38;
+        const spot = this.pullOntoVerge(e, lane.dir === 1 ? sl : e.length - sl, side * (e.halfWidth + 1.9));
+        if (!spot) continue;
+        buildPostBoard(RB, spot.x, spot.z, lane.heading + Math.PI, best.text, 2.8, 0.8, '#1d4fa0', '#ffffff', CURB_H);
+        placed.push({ x: e.cx, z: e.cz });
+        count++;
       }
     }
   }
@@ -680,6 +731,9 @@ export class CityWorld {
       for (const side of [-1, 1] as const) {
         for (let a = 10 + 2.9; a < e.length - 10; a += 5.8) {
           if (e.zebras.some((z) => Math.abs(z - a) < 7)) continue;
+          const rdir = e.oneway !== 0 ? e.oneway : side;
+          const rs = rdir === 1 ? a : e.length - a;
+          if (rulesAt(this.net.rules, e, rdir, rs).some((r) => r.kind === 'noParking' || r.kind === 'noStopping' || r.kind === 'roadWorks')) continue;
           const p = ep(e, a, side * (outer + s.parking / 2 - 0.1), 0);
           // parked facing the legal travel direction of that side
           let heading = side === 1 ? e.heading : e.heading + Math.PI;
@@ -903,6 +957,17 @@ export class CityWorld {
         }
       }
     }
+    // Priority, restriction and warning signs from the rule plan
+    for (const sp of net.rules.spots) {
+      const lane = sp.lane;
+      const e = lane.edge;
+      const side = Math.sign(lane.lateral) || 1;
+      const p = this.pullOntoVerge(e, lane.dir === 1 ? sp.s : e.length - sp.s, side * (e.halfWidth + 1.1), occupied);
+      if (!p) continue;
+      place(sp.kind, p.x, p.z, lane.heading + Math.PI);
+      occupied.push(p);
+    }
+
     // Hospital sign near hospital landmark, kept off the carriageway
     for (const lm of this.map.landmarks) {
       if (lm.id !== 'hastane') continue;

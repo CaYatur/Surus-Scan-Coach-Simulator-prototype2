@@ -103,3 +103,28 @@ export function laneIndexAt(lat: number, s = 200): number {
   lane1.path.sample(s, b);
   return city().query(a.x + (b.x - a.x) * lat, a.z + (b.z - a.z) * lat, a.h).laneIndex;
 }
+
+export type Leg = { path: { length: number; sample(s: number, o: { x: number; z: number; h: number }): unknown }; from?: number; to?: number };
+
+/** Drive through a chain of paths. `plan` gets the distance travelled and may hold the car (kmh 0). */
+export function driveLegs(mon: DrivingMonitor, legs: Leg[], plan: (dist: number, t: number) => Step, maxT = 120) {
+  const net = city();
+  const dt = 0.05;
+  let t = 0;
+  let dist = 0;
+  const p = { x: 0, z: 0, h: 0 };
+  for (const leg of legs) {
+    let s = leg.from ?? 0;
+    const to = leg.to ?? leg.path.length;
+    while (s < to && t < maxT) {
+      t += dt;
+      const st = plan(dist, t);
+      const kmh = st.kmh ?? 30;
+      s += (kmh / 3.6) * dt;
+      dist += (kmh / 3.6) * dt;
+      leg.path.sample(s, p);
+      mon.update({ t, dt, x: p.x, z: p.z, heading: p.h, speed: kmh / 3.6, kmh, accel: 0, latAccel: 0, q: net.query(p.x, p.z, p.h), cornerSurfaces: ['road', 'road', 'road', 'road'], signal: st.signal ?? 'none', lights: false, night: false, wet: false, brake: st.brake ?? 0, throttle: 0.3, active: true, idleSec: 0, headYaw: 0, reached: st.reached ?? 'none', length: 4, width: 1.8, lead: st.lead ?? null, peds: [], cars: st.cars ?? [], horn: st.horn ?? false, emergency: null });
+    }
+  }
+  return t;
+}

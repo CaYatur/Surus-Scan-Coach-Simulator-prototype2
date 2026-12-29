@@ -65,6 +65,8 @@ export function captureSessionDetail(args: {
   ];
   if (st.highwayTime > 5) tiles.push(tile('Bölünmüş yol', `${(st.highwayDistance / 1000).toFixed(1)} km`, `${st.rightOvertakes} sağdan sollama · ${st.leftLaneHog} sol şerit`));
   if (st.roundabouts.total) tiles.push(tile('Dönel kavşak', `${st.roundabouts.exitSignal}/${st.roundabouts.total}`, 'çıkışta sinyal'));
+  if (st.priority.total) tiles.push(tile('Anayol / tali yol', `${st.priority.failed} ihlal`, `${st.priority.total} kavşak · ${st.priority.yielded} yol verme`));
+  if (st.signRules.seen) tiles.push(tile('Trafik levhaları', `${st.signRules.violations} ihlal`, `${st.signRules.seen} levha`));
   const step = Math.max(1, Math.ceil(args.samples.length / 120));
   const series = args.samples.filter((_, i) => i % step === 0).map((s) => ({
     t: dec(s.t),

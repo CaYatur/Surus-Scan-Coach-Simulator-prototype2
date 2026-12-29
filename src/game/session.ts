@@ -29,6 +29,8 @@ import type { LinkTelemetry } from '../link/protocol';
 import { experiment, newSeed, type SessionMeta } from '../coach/experiment';
 import { FOLLOW_MIN_KMH, LEAD_SEARCH_M, fmtGap, followRange, requiredGap } from '../coach/following';
 import { NEED_LABEL } from '../coach/scan';
+import { hasPriority, ROLE_LABEL, RULE_INFO } from '../world/roadRules';
+import { esc } from '../ui/dom';
 
 export type SessionConfig = {
   mapId: 'training' | 'city';
@@ -151,6 +153,7 @@ export class Session implements MissionHost {
     const ex = experiment.get();
     this.exp = experiment.active ? { participant: ex.participant, condition: ex.condition } : { participant: '', condition: '' };
     this.hud.setFeedback(!this.quiet);
+    this.hud.clearChips();
     const s = settings.get();
     this.dyn = new VehicleDynamics(PARAMS[s.playerCar]);
     this.car = new PlayerCar(s.playerCar, s.playerColor);
@@ -236,7 +239,7 @@ export class Session implements MissionHost {
   // ——————————————————————————— setup ———————————————————————————
 
   private spawnPoint(def?: MissionDef): { x: number; z: number; heading: number } {
-    const sp = def?.spawn ?? this.bundle.map.spawn;
+    const sp = def?.spawnFor?.(this.net) ?? def?.spawn ?? this.bundle.map.spawn;
     const near = this.net.nearestLane(sp.x, sp.z, sp.heading, 40);
     // Spawns placed off the lane network (e.g. inside the parking lot) stay as defined
     if (!near || near.dist > 12) return sp;
@@ -361,7 +364,7 @@ export class Session implements MissionHost {
       if (s.liveCoachHints) this.hud.toast(e.message, 'warn', 2800);
       audio.cue('warn');
       audio.say(e.message, 'coach', 12);
-    } else if (e.severity === 'positive' && s.liveCoachHints && (e.kind === 'msm_good' || e.kind === 'stop_full' || e.kind === 'ped_yielded' || e.kind === 'reaction')) {
+    } else if (e.severity === 'positive' && s.liveCoachHints && (e.kind === 'msm_good' || e.kind === 'yield_ok' || e.kind === 'stop_full' || e.kind === 'ped_yielded' || e.kind === 'reaction')) {
       this.hud.toast(e.message, 'good', 2400);
     }
   }
@@ -913,6 +916,7 @@ export class Session implements MissionHost {
       const last = this.telemetry.last();
       hud.setHeadway(last?.gap ?? null, last?.reqGap ?? null);
       hud.setNav(b.nav.instruction);
+      this.updateRoadChip();
       const scan = this.monitor.scan;
       const ago = (k: 'mirrorL' | 'mirrorR' | 'mirrorRear' | 'shoulderL' | 'shoulderR') => {
         for (let i = scan.glances.length - 1; i >= 0; i--) if (scan.glances[i].kind === k || scan.glances[i].kind === 'generic') return this.elapsed - scan.glances[i].end;
@@ -959,6 +963,28 @@ export class Session implements MissionHost {
         markers: b.markerList(),
       }, 110 + Math.min(200, this.dyn.kmh * 1.6));
     }
+  }
+
+  /** Main/side road badge with the priority situation ahead and active signed rules. */
+  private updateRoadChip() {
+    const q = this.lastQ;
+    const e = q.edge;
+    if (!e) return; // keep the last badge through junctions
+    const n = q.travelDir === 1 ? e.b : e.a;
+    const rem = q.travelDir === 1 ? e.length - q.along : q.along;
+    const arm = this.net.armOf(n, e);
+    const lines: string[] = [];
+    let tone = e.role === 'anayol' ? 'main' : '';
+    if (arm && n.priority && rem < 90) {
+      if (hasPriority(n, arm)) lines.push('Kavşakta geçiş hakkı sizde');
+      else {
+        lines.push(n.control[arm] === 'stop' ? 'İleride DUR — anayola yol verin' : 'İleride anayol — yol verin');
+        tone = 'warn';
+      }
+    }
+    for (const r of this.monitor.activeRules) if (r.kind !== 'pedAhead') lines.push(RULE_INFO[r.kind].label + (r.limit ? ` · ${r.limit} km/h` : ''));
+    if (this.monitor.turnAhead) lines.push(`İleride: ${this.monitor.turnAhead}`);
+    this.hud.setChip('road', `<b>${e.role === 'anayol' ? '🔶 ' : ''}${ROLE_LABEL[e.role]}</b> · ${esc(e.name)}${lines.map((l) => `<small>${esc(l)}</small>`).join('')}`, tone);
   }
 
   // ——————————————————————————— results ———————————————————————————

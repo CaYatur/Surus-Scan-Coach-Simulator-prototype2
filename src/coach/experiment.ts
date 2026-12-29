@@ -141,6 +141,8 @@ export const SUMMARY_COLUMNS = [
   'follow_below_required_s',
   'min_gap_m',
   'min_gap_required_m',
+  'priority_violations',
+  'sign_violations',
 ] as const;
 
 export type SummaryRow = Record<(typeof SUMMARY_COLUMNS)[number], string | number>;
@@ -187,6 +189,8 @@ export function summaryRow(inp: SummaryInput): SummaryRow {
     follow_below_required_s: round(st.follow.below, 1),
     min_gap_m: Number.isFinite(st.follow.minRatio) ? round(st.follow.minGap, 1) : '',
     min_gap_required_m: Number.isFinite(st.follow.minRatio) ? round(st.follow.minRequired, 1) : '',
+    priority_violations: st.priority.failed,
+    sign_violations: st.signRules.violations,
   };
 }
 

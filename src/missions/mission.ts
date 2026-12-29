@@ -81,6 +81,8 @@ export type MissionDef = {
   timeLimit?: number;
   /** Optional fixed start (otherwise map spawn / current position). */
   spawn?: { x: number; z: number; heading: number };
+  /** Start derived from the road network (takes precedence over spawn). */
+  spawnFor?: (net: RoadNetwork) => { x: number; z: number; heading: number } | null;
   /** Available from the in-drive mission board (starts from the current position). */
   board?: boolean;
   steps(h: MissionHost): Step[];

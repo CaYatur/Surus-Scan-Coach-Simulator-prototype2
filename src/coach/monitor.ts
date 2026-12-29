@@ -1,4 +1,6 @@
 import { angleDiff } from '../core/math';
+import { hasPriority, oncomingConflict, priorityConflict, rulesAt, turnBetween, turnKey, type RoadRule } from '../world/roadRules';
+import { signName } from '../world/signInfo';
 import type { GlanceTarget } from '../input/input';
 import type { RoadNetwork, RoadQuery, RoadNode, Dir4, Lane } from '../world/roadNetwork';
 import type { SignalController } from '../traffic/signals';
@@ -92,6 +94,8 @@ export type MonitorStats = {
   laneKeepN: number;
   zones: Record<string, ZoneStat>;
   emergency: { total: number; yielded: number };
+  priority: { total: number; yielded: number; failed: number };
+  signRules: { seen: number; violations: number };
   follow: FollowStats;
   needs: NeedStats;
 };
@@ -146,6 +150,8 @@ export function emptyStats(): MonitorStats {
     laneKeepN: 0,
     zones: {},
     emergency: { total: 0, yielded: 0 },
+    priority: { total: 0, yielded: 0, failed: 0 },
+    signRules: { seen: 0, violations: 0 },
     follow: emptyFollow(),
     needs: emptyNeeds(),
   };
@@ -165,6 +171,7 @@ type Approach = {
   passed: boolean;
   /** Crossed the stop line slowly on red — a violation only if the junction is then entered on red. */
   pendingRed: boolean;
+  waited?: boolean;
 };
 
 type JunctionEntry = {
@@ -179,6 +186,7 @@ type JunctionEntry = {
   mirrorL: boolean;
   mirrorR: boolean;
   rbYieldFail: boolean;
+  oncoming?: boolean;
 };
 
 /** Lane-keeping state with hysteresis: a lane change is only counted once it is clearly completed. */
@@ -256,6 +264,13 @@ export class DrivingMonitor {
   private lastLeadT = -99;
   private needNode: RoadNode | null = null;
   private startT = -1;
+  private seenRules = new Set<object>();
+  private parkT = 0;
+  private overtakeRel = new Map<number, number>();
+  /** Signed rules in force where the car is (HUD). */
+  activeRules: RoadRule[] = [];
+  /** Turn restriction at the junction ahead (HUD). */
+  turnAhead: string | null = null;
   /** Occasion currently approaching (HUD hint), null when none. */
   needHint: { kind: NeedKind; done: boolean } | null = null;
 
@@ -276,6 +291,11 @@ export class DrivingMonitor {
     this.lastLeadT = -99;
     this.needNode = null;
     this.startT = -1;
+    this.seenRules.clear();
+    this.parkT = 0;
+    this.overtakeRel.clear();
+    this.activeRules = [];
+    this.turnAhead = null;
     this.needHint = null;
     this.cool.clear();
     this.t = 0;
@@ -384,6 +404,7 @@ export class DrivingMonitor {
     this.trackFollowing(f);
     this.trackPedestrians(f);
     this.trackNeeds(f);
+    this.trackSignRules(f);
     this.trackAttention(f);
     this.trackReaction(f);
     this.lastQ = f.q;
@@ -541,6 +562,7 @@ export class DrivingMonitor {
         const dist = (stopEdge - front) * q.travelDir;
         if (dist < 25 && dist > -1) a.minKmh = Math.min(a.minKmh, f.kmh);
         const ctl = node.control[arm];
+        if ((ctl === 'stop' || ctl === 'yield') && node.priority && !a.passed && !a.waited && dist < 15 && f.kmh < 8 && priorityConflict(node, arm, f.cars)) a.waited = true;
         if (ctl === 'signal' && this.signals && !a.passed) {
           const s = this.signals.state(node, arm);
           const v = Math.abs(f.speed);
@@ -578,6 +600,7 @@ export class DrivingMonitor {
           rbYieldFail: false,
         };
         if (q.node.kind === 'roundabout') this.checkRoundaboutEntry(f, this.junction);
+        else if (arm && hasPriority(q.node, arm)) this.junction.oncoming = !!oncomingConflict(q.node, arm, f.cars);
         // crept over the stop line on red and then drove into the junction while still red
         const ap = this.approach;
         if (ap && ap.pendingRed && ap.node === q.node && this.signals) {
@@ -618,6 +641,16 @@ export class DrivingMonitor {
         this.scan.occasion('merge', j.mirrorL || j.mirrorR || this.scan.checked(['mirrorRear', 'mirrorL', 'mirrorR'], f.t, NEED_WINDOW.merge), f.t);
       }
       const dh = angleDiff(exitHeading, j.heading);
+      const tr = this.net.rules.turnAt.get(turnKey(j.node, j.arm));
+      if (tr) {
+        this.seeRule(tr);
+        if (tr.banned.includes(turnBetween(j.heading, exitHeading))) this.signViolation(f, 'turn_banned', `Levha ihlali: ${signName(tr.sign)}`);
+      }
+      if (j.oncoming && f.t - j.t < 3.5 && turnBetween(j.heading, exitHeading) === 'L') {
+        st.priority.total++;
+        st.priority.failed++;
+        this.emit('yield_fail', f.x, f.z, 'Sola dönerken karşıdan gelen araca yol vermediniz');
+      }
       if (Math.abs(dh) < 0.5 || Math.abs(dh) > 2.6) return; // straight or U-turn
       const side: 'left' | 'right' = dh > 0 ? 'left' : 'right';
       const tn = st.turns;
@@ -720,18 +753,76 @@ export class DrivingMonitor {
       }
     }
     if (ctl === 'stop' || ctl === 'yield') {
-      // right of way: priority traffic arriving within ~3 s
-      for (const c of f.cars) {
-        if (!c.lane || c.lane.endNode !== a.node || c.lane.arm === a.arm) continue;
-        const pc = a.node.control[c.lane.arm] ?? 'none';
-        if (pc !== 'none') continue;
-        const rem = c.lane.path.length - c.s;
-        if (c.v > 3 && rem / c.v < 3.2) {
-          this.emit('yield_fail', f.x, f.z, 'Ana yoldaki araca yol vermediniz');
-          break;
-        }
+      // right of way: priority traffic arriving within ~3 s or already in the junction
+      const conflict = priorityConflict(a.node, a.arm, f.cars);
+      if (a.node.priority) st.priority.total++;
+      if (conflict) {
+        if (a.node.priority) st.priority.failed++;
+        this.emit('yield_fail', f.x, f.z, 'Tali yoldan çıkarken anayoldaki araca yol vermediniz');
+      } else if (a.waited) {
+        st.priority.yielded++;
+        this.emit('yield_ok', f.x, f.z, 'Anayoldaki araca geçiş hakkı verdiniz');
       }
     }
+  }
+
+  // ———————————————————————— signed rules ————————————————————————
+
+  private seeRule(r: object) {
+    if (this.seenRules.has(r)) return;
+    this.seenRules.add(r);
+    this.stats.signRules.seen++;
+  }
+
+  private signViolation(f: MonitorFrame, kind: EventKind, msg: string, cooldown = 0) {
+    if (cooldown && f.t - (this.cool.get(kind) ?? -999) < cooldown) return;
+    this.stats.signRules.violations++;
+    this.emit(kind, f.x, f.z, msg, undefined, undefined, kind, cooldown);
+  }
+
+  private trackSignRules(f: MonitorFrame) {
+    const q = f.q;
+    const e = q.edge;
+    const a = this.approach;
+    this.turnAhead = null;
+    if (!e || (q.kind !== 'road' && q.kind !== 'parking')) {
+      this.activeRules = [];
+      this.parkT = 0;
+      this.overtakeRel.clear();
+      return;
+    }
+    const s = q.travelDir === 1 ? q.along : e.length - q.along;
+    if (a && !a.passed && a.lane.edge === e && e.length - s < 60) {
+      const tr = this.net.rules.turnAt.get(turnKey(a.node, a.arm));
+      if (tr) this.turnAhead = signName(tr.sign);
+    }
+    const rules = rulesAt(this.net.rules, e, q.travelDir, s);
+    this.activeRules = rules;
+    for (const r of rules) if (r.kind !== 'pedAhead') this.seeRule(r);
+
+    // No parking / no stopping (queueing behind traffic or for an emergency vehicle is fine)
+    const park = rules.find((r) => r.kind === 'noParking' || r.kind === 'noStopping');
+    const queued = (f.lead && f.lead.gap < 15) || !!f.emergency || f.peds.some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 20);
+    if (park && f.kmh < 1 && !queued && f.t - this.lastImpactT > 10) {
+      this.parkT += f.dt;
+      const lim = park.kind === 'noStopping' ? 6 : 20;
+      if (this.parkT > lim) this.signViolation(f, 'park_banned', park.kind === 'noStopping' ? 'Burada duraklamak ve park etmek yasak' : 'Burada park etmek yasak', 60);
+    } else this.parkT = 0;
+
+    // No overtaking: passing a same-direction vehicle inside the stretch
+    if (rules.some((r) => r.kind === 'noOvertake')) {
+      const fx = Math.sin(f.heading);
+      const fz = Math.cos(f.heading);
+      for (const c of f.cars) {
+        if (!c.lane || c.lane.edge !== e || c.lane.dir !== q.travelDir || c.v < 2) continue;
+        const rel = (c.x - f.x) * fx + (c.z - f.z) * fz;
+        if (Math.abs(rel) > 40) continue;
+        const prev = this.overtakeRel.get(c.id);
+        this.overtakeRel.set(c.id, rel);
+        const changed = q.wrongWay || (this.lastLaneChange && f.t - this.lastLaneChange.t < 12);
+        if (prev !== undefined && prev > 0 && rel <= 0 && changed && f.speed - c.v > 1) this.signViolation(f, 'overtake_banned', 'Sollama yasağı olan kesimde öndeki aracı geçtiniz', 20);
+      }
+    } else this.overtakeRel.clear();
   }
 
   // ———————————————————————— speed / surface / dynamics ————————————————————————

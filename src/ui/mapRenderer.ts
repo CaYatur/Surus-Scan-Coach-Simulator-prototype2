@@ -27,6 +27,9 @@ const DISTRICT_COLOR: Record<string, string> = {
   fuel: '#4a4540',
 };
 
+/** Main roads are tinted warm so they stand out from grey side roads. */
+export const MAIN_ROAD = '#e6cf9a';
+
 /** Pre-rendered top-down map + dynamic overlays for the minimap, big map and cockpit screen. */
 export class MapRenderer {
   readonly base: HTMLCanvasElement;
@@ -59,7 +62,7 @@ export class MapRenderer {
     for (const s of net.sidewalks) g.fillRect(X(s.minX), Z(s.minZ), (s.maxX - s.minX) * this.scale, (s.maxZ - s.minZ) * this.scale);
     const roadColor: Record<string, string> = { highway: '#e0b84f', boulevard: '#c9ccd2', avenue: '#b8bcc4', street: '#9ea3ab', oneway: '#9ea3ab', residential: '#8a8f97' };
     for (const e of net.edges) {
-      g.fillStyle = roadColor[e.cls];
+      g.fillStyle = e.cls !== 'highway' && e.role === 'anayol' ? MAIN_ROAD : roadColor[e.cls];
       const hw = e.halfWidth;
       if (e.axis === 'ns') g.fillRect(X(e.x0 - hw), Z(e.z0), hw * 2 * this.scale, (e.z1 - e.z0) * this.scale);
       else g.fillRect(X(e.x0), Z(e.z0 - hw), (e.x1 - e.x0) * this.scale, hw * 2 * this.scale);
@@ -104,7 +107,7 @@ export class MapRenderer {
         g.fill();
         continue;
       }
-      g.fillStyle = n.highway ? '#d7b453' : '#b3b7bf';
+      g.fillStyle = n.highway ? '#d7b453' : DIRS.some((d) => n.arms[d]?.role === 'anayol') ? MAIN_ROAD : '#b3b7bf';
       g.fillRect(X(n.x - n.hx), Z(n.z - n.hz), n.hx * 2 * this.scale, n.hz * 2 * this.scale);
     }
     // one-way arrows
@@ -125,6 +128,21 @@ export class MapRenderer {
         g.closePath();
         g.fill();
         g.restore();
+      }
+    }
+    // priority junctions: a red bar across each yielding approach
+    g.fillStyle = '#e53935';
+    for (const n of net.nodes) {
+      if (!n.priority) continue;
+      for (const d of DIRS) {
+        const e = n.arms[d];
+        if (!e || n.control[d] === 'none') continue;
+        const [vx, vz] = ARM_VEC[d];
+        const cx = n.x + vx * (n.hx + 2);
+        const cz = n.z + vz * (n.hz + 2);
+        const w = vx ? 1.6 : e.halfWidth;
+        const h = vx ? e.halfWidth : 1.6;
+        g.fillRect(X(cx - w), Z(cz - h), w * 2 * this.scale, h * 2 * this.scale);
       }
     }
     // signal junction dots

@@ -245,7 +245,9 @@ export function computeSession(inp: ScoreInput): SessionResult {
   add('red_light', 'kural', 'Trafik ışıkları', st.signalsPassed + st.redLights > 0 ? 100 - st.redLights * 45 - count('yellow_risky') * 12 - count('stopline_over') * 6 : null, `${st.signalsPassed} ışıklı kavşak · ${st.redLights} kırmızı`, 'Kırmızıda geçiş ağır ihlaldir.', 2);
   const ss = st.stopSigns;
   add('stop_sign', 'kural', 'DUR levhası', ss.total ? (ss.full / ss.total) * 100 - count('stop_ignored') * 20 : null, ss.total ? `${ss.full}/${ss.total} tam duruş` : 'DUR levhası yok', 'DUR levhasında tekerlekler tamamen durmalıdır.', 1.5);
-  add('right_of_way', 'kural', 'Geçiş hakkı & yaya', 100 - count('yield_fail') * 35 - st.pedConflicts * 40, `${count('yield_fail')} öncelik · ${st.pedConflicts} yaya ihlali · ${st.pedYielded} yol verme`, 'Yaya geçidinde ve ana yol trafiğinde öncelik kuralları.', 2);
+  add('right_of_way', 'kural', 'Geçiş hakkı & yaya', 100 - count('yield_fail') * 35 - st.pedConflicts * 40, `${count('yield_fail')} öncelik · ${st.pedConflicts} yaya ihlali · ${st.pedYielded} yol verme`, (st.priority?.total ? `${st.priority.total} öncelikli kavşak geçişi. ` : '') + 'Tali yoldan anayola çıkarken, sola dönerken ve yaya geçidinde öncelik kuralları.', 2);
+  const sr = st.signRules;
+  if (sr && (sr.seen || sr.violations)) add('sign_rules', 'kural', 'Trafik levhalarına uyum', 100 - count('turn_banned') * 35 - count('overtake_banned') * 35 - count('park_banned') * 15, `${sr.seen} levha · ${sr.violations} ihlal`, 'Dönüş yasakları, mecburi yön, sollama ve park/duraklama yasakları.', 1.5);
   const man = st.turns.total + st.laneChanges.total;
   const sig = st.turns.signaled + st.laneChanges.signaled;
   add('signals', 'kural', 'Sinyal kullanımı', man ? pct(sig, man) * 100 - count('wrong_signal') * 10 : null, man ? `${sig}/${man} manevrada sinyal` : 'manevra yok', 'Dönüş ve şerit değişimlerinden önce sinyal.', 2);
@@ -367,6 +369,7 @@ export function computeSession(inp: ScoreInput): SessionResult {
     near_miss: 'Öndeki aracın fren lambalarını erken fark edin; ayağınızı gazdan erken çekin.',
     mirror_need: "Aynaya sürekli değil, gerektiğinde bakın: kalkmadan, yavaşlamadan, trafiğe katılmadan ve kavşağa yaklaşmadan önce.",
     mirror_discipline: "Ayna bakışları kısa olsun (1–2 sn). Gereksiz yere sık bakmak dikkati yoldan alır.",
+    sign_rules: "Kavşağa yaklaşırken yasak ve mecburi yön levhalarını okuyun; navigasyon bu yasaklara uygun rota çizer.",
     headway: "Öndeki araçla aranızda hızınızın yarısı kadar metre bırakın (50 km/h → 25 m, 90 km/h → 45 m).",
     hard_events: 'Frene ve gaza kademeli basın; trafiği uzaktan okuyarak ani manevralardan kaçının.',
     reaction: 'Bakışınızı yolun 10–15 sn ilerisinde tutun; tehlikeyi erken görmek tepkiyi hızlandırır.',
@@ -422,6 +425,7 @@ export function computeSession(inp: ScoreInput): SessionResult {
     near_miss: 'TTC, öndeki araca mevcut hız farkıyla kaç saniyede çarpacağınızı söyler. 1,6 saniyenin altı “ramak kala” sayılır. Fren lambasını görür görmez gazı bırakın, mesafeyi 2 saniyenin üstüne çıkarın. Yağmurda eşiği daha erken, en az 4 saniye mesafe olarak düşünün.',
     mirror_need: "Bu puan, kalkış, yavaşlama, trafiğe katılma ve kavşak yaklaşımı durumlarının ne kadarında önceden ayna kontrolü yapıldığını ölçer. Şerit değişimi, sollama ve dönüşler “Manevra öncesi ayna” satırında puanlanır. Amaç sabit bir ritim değil, ihtiyaç anında kontroldür.",
     mirror_discipline: "Hiçbir manevra, yavaşlama veya kavşakla ilişkili olmayan bakışlardan dakikada 6 tanesi serbesttir; fazlası gereksiz sayılır. Sürüş sırasında 2,5 saniyeyi aşan her ayna bakışı da uzun bakış olarak düşülür.",
+    sign_rules: "Sola/sağa/U dönüşü yasakları, mecburi yön, sollama yasağı ve park/duraklama yasağı levhaları denetlenir. Yasak bir dönüşü kaçırdıysanız devam edin; navigasyon yeni bir rota çizer.",
     headway: "Takip puanı, bir aracı izlediğiniz sürenin ne kadarında gereken mesafeyi koruduğunuzu ölçer. Gereken mesafe, km/h cinsinden hızınızın yarısı kadar metredir ve hiçbir zaman bir araç boyundan az olamaz. Islak zeminde bu mesafeyi %50 artırın. Gerekenin yarısının altına inmek ayrıca cezalandırılır.",
     hard_events: 'Sert fren, sert gaz ve sert viraj kilometreye bölünür; kısa yolda tek bir panik freni puanı olduğundan fazla düşürmesin diye. Trafiği 10–15 saniye ileriden okuyun, duracağınız yeri erken seçin ve pedala kademeli yük bindirin. Viraja girmeden yavaşlayın, virajın içinde frene asılmayın.',
     reaction: 'Tepki süresi, uyarı ile frene gidiş arasındaki zamandır. 0,7–1,0 sn iyi bir aralıktır; 1,2 sn üstü gecikme sayılır. Bakışı kaputun hemen önünden kaldırıp yolun ilerisine taşıyın. Yorgunsanız mesafe açmak, refleks beklemekten daha güvenlidir.',

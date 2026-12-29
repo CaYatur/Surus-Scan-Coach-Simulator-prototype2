@@ -47,6 +47,8 @@ export class Hud {
   private hintBar: HTMLElement;
   private conditionsEl: HTMLElement;
   private lastMission = '';
+  private chips: HTMLElement;
+  private chipEls = new Map<string, { el: HTMLElement; html: string }>();
   mode: HudMode = 'full';
   /** False in the experiment's control condition: no score, coaching feed or scan coaching. */
   private feedback = true;
@@ -111,7 +113,8 @@ export class Hud {
     this.scan.append(this.scanText);
     this.minimap = el('canvas', { class: 'minimap', width: 240, height: 240 });
     this.root.append(el('div', { class: 'hud-bl' }, [this.scan]));
-    this.root.append(el('div', { class: 'hud-br' }, [this.minimap]));
+    this.chips = el('div', { class: 'hud-chips' });
+    this.root.append(el('div', { class: 'hud-br' }, [this.chips, this.minimap]));
 
     // ——— centre overlays ———
     this.toasts = el('div', { class: 'toasts' });
@@ -176,6 +179,32 @@ export class Hud {
     const span = need * 1.5;
     this.headway.className = `headway panel ${tone}`;
     this.headway.innerHTML = `<span>Takip</span><b>${fmtGap(Math.max(0, gap))} m</b><small>gerekli ${fmtGap(need)} m</small><div class="hw-bar"><i style="width:${Math.max(0, Math.min(100, (gap / span) * 100))}%"></i><em style="left:${(need / span) * 100}%"></em></div>`;
+  }
+
+  /** Small info chip above the minimap (road role, ghost delta, assists). null hides it. */
+  setChip(id: string, html: string | null, tone = '') {
+    let c = this.chipEls.get(id);
+    if (html == null) {
+      c?.el.remove();
+      this.chipEls.delete(id);
+      return;
+    }
+    if (!c) {
+      c = { el: el('div', { 'data-chip': id }), html: '' };
+      this.chipEls.set(id, c);
+      this.chips.append(c.el);
+    }
+    const cls = `hud-chip panel ${tone}`;
+    if (c.el.className !== cls) c.el.className = cls;
+    if (c.html !== html) {
+      c.html = html;
+      c.el.innerHTML = html;
+    }
+  }
+
+  clearChips() {
+    this.chips.innerHTML = '';
+    this.chipEls.clear();
   }
 
   setNav(n: NavInstruction | null) {

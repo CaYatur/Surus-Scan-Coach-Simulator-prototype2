@@ -34,6 +34,7 @@ import { displayPairCard, hostPairPanel, linkSettings } from '../link/pairUi';
 import { CONDITION_LABEL, clearSummaryLog, experiment, loggedSummaries, summaryCsv, validParticipant, type Condition } from '../coach/experiment';
 import type { ReportData } from '../game/session';
 import type { ReportActions } from './report';
+import { signQuiz } from './signQuiz';
 
 export interface AppApi {
   startSession(cfg: SessionConfig): void;
@@ -54,7 +55,7 @@ export interface AppApi {
   isPhone: boolean;
 }
 
-type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles';
+type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles' | 'signs';
 
 const LAST_CFG = 'ssc-last-config';
 
@@ -130,6 +131,8 @@ export class Screens {
         return this.helpScreen();
       case 'profiles':
         return this.profilesScreen();
+      case 'signs':
+        return this.frame('Trafik Levhaları', [signQuiz()], { wide: true });
     }
   }
 
@@ -342,7 +345,8 @@ export class Screens {
       for (const m of MISSIONS.filter((x) => x.category === this.missionTab)) grid.append(this.missionCard(m, p));
     };
     draw();
-    return this.frame('Görevler', [tabs, grid], { wide: true });
+    const head = el('div', { class: 'row-between' }, [tabs, experiment.active ? null : this.btn('🚸 Levha tanıma testi', '', () => this.show('signs'))]);
+    return this.frame('Görevler', [head, grid], { wide: true });
   }
 
   private missionCard(m: MissionDef, p: Profile | null): HTMLElement {
@@ -1084,6 +1088,7 @@ export class Screens {
         }),
       ]),
       cv,
+      el('div', { class: 'map-legend', html: '<span><i style="background:#e6cf9a"></i>Anayol</span><span><i style="background:#9ea3ab"></i>Tali yol</span><span><i style="background:#e53935"></i>Yol verilmesi gereken kavşak kolu</span>' }),
     ]);
     this.openOverlay(box, 'dim wide');
     cv.onclick = (e) => {
@@ -1174,7 +1179,7 @@ function helpHtml(): string {
 <ol><li><b>Kalibrasyon Programı</b> ile başla: kişisel sürüş stilin çıkarılır.</li><li><b>Beceri</b> görevleriyle zayıf yönlerini çalış (park, MSM, tepki).</li><li><b>Şehir</b>de serbest sür, görev panosundan (J) görev seç.</li></ol></div>
 <div class="card"><h3>Ayna → Sinyal → Manevra</h3><p>Şerit değiştirirken ve dönerken güvenli sıra:</p><ol><li>İç dikiz + ilgili yan ayna (${promptHtml('mirrorRear')}, ${promptHtml('mirrorL')}/${promptHtml('mirrorR')})</li><li>Sinyal (${promptHtml('signalL')}/${promptHtml('signalR')}) — en az 1–3 sn önce</li><li>Kör nokta: omuz kontrolü (${promptHtml('shoulder')} + ${promptHtml('mirrorL')}/${promptHtml('mirrorR')})</li><li>Manevra, sonra sinyali kapat</li></ol><p>Aynaya sürekli değil <b>gerektiğinde</b> bak: kalkış, yavaşlama, şerit değişimi, dönüş, sollama, trafiğe katılma ve kavşak yaklaşımı öncesinde. Gereksiz sık ve uzun bakışlar puan düşürür.</p><p class="muted small">Dönüşlerde sinyal direksiyon düzelince kendiliğinden kapanır; şerit değişiminde kapatmak sana kalır.</p></div>
 <div class="card"><h3>Puanlama</h3><p>5 bileşen: <b>Güvenli sürüş %30</b> (çarpışma, ramak kala/TTC, takip mesafesi, ani manevralar, tepki) · <b>Kural %25</b> (hız, ışık, DUR, öncelik, yaya, sinyal, yön) · <b>Gözlem %20</b> (manevra öncesi ayna, omuz, gerektiğinde ayna, bakış disiplini, kavşak taraması) · <b>Araç hâkimiyeti %15</b> (jerk, konfor, direksiyon yön değiştirme) · <b>Görev & güzergâh %10</b>.</p><p>Ağır ihlaller toplam puana tavan koyar (ör. kırmızı ışık 72, ağır kaza 40, yayaya çarpma 20).</p></div>
-<div class="card"><h3>Trafik kuralları</h3><ul><li>Hız sınırları bölgeye göre değişir: sokak 30, cadde 50, şehir merkezi 40, okul/hastane/park çevresi 30, yaya öncelikli çarşı 20, bulvar 60–70, şehir dışı yollar 90, bölünmüş çevre yolu 110 (kavşak yaklaşımı 70, virajlar 90).</li><li>Bölünmüş yolda sağdan gidin, sollamayı soldan yapıp sağa dönün; emniyet şeridinde gidilmez, sağdan sollama yapılmaz.</li><li>Dönel kavşakta içerideki araç önceliklidir; çıkarken sağ sinyal verin.</li><li>Kavşağa yaklaşırken düz (kesintisiz) çizgide şerit değiştirilmez.</li><li>Sirenli ambulans/polis gelince sağa yanaşıp yavaşlayın.</li><li>Hastane ve okul bölgesinde korna çalınmaz.</li><li>Kırmızı ve kırmızı+sarıda geçilmez; sarıda güvenle durabiliyorsan dur.</li><li>DUR levhasında tam dur (0 km/h), yol ver levhasında ana yola öncelik ver.</li><li>Tek yönlü yollara girilmez levhasından girme.</li><li>Yaya geçidinde yayaya yol ver.</li><li>Takip mesafesi hızın (km/h) yarısı kadar metre olmalı (50 km/h → 25 m), en az bir araç boyu; yağmurda %50 fazla.</li><li>Gece ve yağmurda farlar açık.</li></ul></div>
+<div class="card"><h3>Trafik kuralları</h3><ul><li>Hız sınırları bölgeye göre değişir: sokak 30, cadde 50, şehir merkezi 40, okul/hastane/park çevresi 30, yaya öncelikli çarşı 20, bulvar 60–70, şehir dışı yollar 90, bölünmüş çevre yolu 110 (kavşak yaklaşımı 70, virajlar 90).</li><li>Bölünmüş yolda sağdan gidin, sollamayı soldan yapıp sağa dönün; emniyet şeridinde gidilmez, sağdan sollama yapılmaz.</li><li>Dönel kavşakta içerideki araç önceliklidir; çıkarken sağ sinyal verin.</li><li>Kavşağa yaklaşırken düz (kesintisiz) çizgide şerit değiştirilmez.</li><li>Sirenli ambulans/polis gelince sağa yanaşıp yavaşlayın.</li><li>Hastane ve okul bölgesinde korna çalınmaz.</li><li>Kırmızı ve kırmızı+sarıda geçilmez; sarıda güvenle durabiliyorsan dur.</li><li>DUR levhasında tam dur (0 km/h), yol ver levhasında ana yola öncelik ver.</li><li>Sarı baklava levha <b>anayol</b>da olduğunuzu gösterir. <b>Tali yol</b>dan çıkarken anayoldaki araçlara, sola dönerken karşıdan gelenlere yol verin. Bulunduğunuz yolun türü mini haritanın üstünde yazar.</li><li>Dönüş yasakları, mecburi yön, sollama yasağı ve park/duraklama yasağı levhalarına uyun; ihlaller puanı düşürür.</li><li>Tek yönlü yollara girilmez levhasından girme.</li><li>Yaya geçidinde yayaya yol ver.</li><li>Takip mesafesi hızın (km/h) yarısı kadar metre olmalı (50 km/h → 25 m), en az bir araç boyu; yağmurda %50 fazla.</li><li>Gece ve yağmurda farlar açık.</li></ul></div>
 </div>
 <div class="card">${keymapHtml()}</div>`;
 }
