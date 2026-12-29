@@ -431,6 +431,10 @@ export class VrManager {
       if (s && !this.host.vrLoading()) {
         this.bind(s);
         this.menu.hide();
+      } else if (!s && !this.host.vrLoading() && !this.menu.open) {
+        this.rig.position.set(0, 0, 0);
+        this.rig.quaternion.identity();
+        this.pages.main();
       }
     }
     if (this.bound && this.bound.paused && !this.bound.ended && !this.menu.open) this.pages.pause();
@@ -625,6 +629,10 @@ export class VrManager {
       score: tap.score,
       glance: this.head?.glance ?? 'none',
       show: this.vr.hud,
+      alert: tap.alert,
+      need: tap.need,
+      gap: tap.gap,
+      chips: [...tap.chips.values()],
     });
   }
 

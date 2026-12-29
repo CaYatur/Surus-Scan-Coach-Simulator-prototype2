@@ -28,13 +28,13 @@ export function classifyHead(layout: MirrorLayout, yaw: number, pitch: number, s
   const L = Math.abs(layout.left.yaw);
   const R = Math.abs(layout.right.yaw);
   const rear = Math.abs(layout.rear.yaw);
-  // Looking far down (lap / console) is not a check
-  if (pitch < -40 * DEG - (current !== 'none' ? 3 * DEG : 0)) return 'none';
 
   const shoulderL = Math.max(72 * DEG * k, L + 22 * DEG) - sl('shoulderL');
   const shoulderR = Math.max(82 * DEG * k, R + 22 * DEG) - sl('shoulderR');
   if (yaw >= shoulderL) return 'shoulderL';
   if (yaw <= -shoulderR) return 'shoulderR';
+  // Looking down at the console or the lower HUD is not a mirror check
+  if (pitch < -16 * DEG - (current !== 'none' ? 3 * DEG : 0)) return 'none';
 
   if (yaw >= Math.max(10 * DEG, L * 0.55 * k) - sl('mirrorL')) return 'mirrorL';
 
@@ -55,7 +55,7 @@ export class HeadCheck {
   private held = 0;
   constructor(
     public layout: MirrorLayout,
-    public dwell = 0.12
+    public dwell = 0.15
   ) {}
 
   reset() {

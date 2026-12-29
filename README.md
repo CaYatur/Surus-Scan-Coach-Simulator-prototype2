@@ -194,7 +194,7 @@ Siteyi Oculus Quest 2 gibi WebXR destekleyen bir gözlüğün tarayıcısında *
 | Harita, görev panosu, aracı şeride alma, silecek | Duraklatma menüsü |
 | Menüler | İşaret edip tetik; çubukla gezinme, A onay, B geri |
 
-VR modu tarayıcıda taklit edilen bir Quest 2 (IWER) ile denendi; gerçek gözlükte henüz test edilmedi. Profil oluşturma, ayrıntılı rapor ve dışa aktarma için VR dışındaki arayüz kullanılır.
+VR modu tarayıcıda taklit edilen bir Quest 2 (IWER) ile denendi; gerçek gözlükte henüz test edilmedi. İl seçimi, çarpışma asistanı, hayalet araç ve yol önceliği bilgileri VR içinde de vardır. Psikoteknik alıştırma alanı, levha tanıma testi, profil oluşturma, ayrıntılı rapor ve dışa aktarma için VR dışındaki arayüz kullanılır.
 
 ## Proje yapısı
 

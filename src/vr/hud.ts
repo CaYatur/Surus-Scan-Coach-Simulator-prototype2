@@ -3,7 +3,8 @@ import { formatDistance } from '../core/math';
 import type { Hud } from '../ui/hud';
 import type { NavInstruction } from '../missions/navigator';
 import { C, CanvasPanel, box, para, text, tone } from './canvas';
-import { cleanText, feedbackView, type ToastKind } from './feedback';
+import { fmtGap, followState } from '../coach/following';
+import { cleanText, feedbackView, type NeedHint, type ToastKind } from './feedback';
 
 export type Cluster = Parameters<Hud['setCluster']>[0];
 
@@ -13,11 +14,15 @@ export class HudTap {
   stimulus: string | null = null;
   meter: { label: string; v: number } | null = null;
   score: number | null = null;
+  alert: string | null = null;
+  need: NeedHint | null = null;
+  gap: { gap: number; need: number } | null = null;
+  chips = new Map<string, { text: string; tone: string }>();
   toasts: { text: string; kind: ToastKind; until: number }[] = [];
   private undo: (() => void)[] = [];
 
   constructor(hud: Hud) {
-    const tap = <K extends 'toast' | 'stimulus' | 'meter' | 'setCluster' | 'setScores'>(k: K, fn: (...a: Parameters<Hud[K]>) => void) => {
+    const tap = <K extends 'toast' | 'stimulus' | 'meter' | 'setCluster' | 'setScores' | 'alert' | 'setScan' | 'setHeadway' | 'setChip' | 'clearChips'>(k: K, fn: (...a: Parameters<Hud[K]>) => void) => {
       const orig = hud[k] as (...a: Parameters<Hud[K]>) => void;
       (hud as unknown as Record<string, unknown>)[k] = (...a: Parameters<Hud[K]>) => {
         fn(...a);
@@ -29,6 +34,14 @@ export class HudTap {
     tap('stimulus', (t) => (this.stimulus = t));
     tap('meter', (label, v = 0) => (this.meter = label ? { label: cleanText(label), v } : null));
     tap('setCluster', (c) => (this.cluster = c));
+    tap('alert', (t) => (this.alert = t));
+    tap('setScan', (s) => (this.need = s.need ?? null));
+    tap('setHeadway', (gap, need) => (this.gap = gap == null || need == null ? null : { gap, need }));
+    tap('setChip', (id, html, tn = '') => {
+      if (html == null) this.chips.delete(id);
+      else this.chips.set(id, { text: cleanText(html), tone: tn });
+    });
+    tap('clearChips', () => this.chips.clear());
     tap('setScores', (_c, overall, show) => (this.score = show ? overall : null));
   }
 
@@ -43,6 +56,10 @@ export class HudTap {
     this.stimulus = null;
     this.meter = null;
     this.score = null;
+    this.alert = null;
+    this.need = null;
+    this.gap = null;
+    this.chips.clear();
     this.toasts = [];
   }
 
@@ -63,6 +80,10 @@ export type HudState = {
   score: number | null;
   glance: string;
   show: boolean;
+  alert?: string | null;
+  need?: NeedHint | null;
+  gap?: { gap: number; need: number } | null;
+  chips?: { text: string; tone: string }[];
 };
 
 function arrow(g: CanvasRenderingContext2D, a: string, x: number, y: number, s: number, color: string) {
@@ -106,8 +127,8 @@ const KIND: Record<ToastKind, string> = { info: C.accent, good: C.good, warn: C.
 export class VrHud {
   readonly group = new THREE.Group();
   private speed = new CanvasPanel(768, 160, 0.46, true);
-  private side = new CanvasPanel(640, 560, 0.46, true);
-  private tag = new CanvasPanel(320, 56, 0.2, true);
+  private side = new CanvasPanel(640, 720, 0.46, true);
+  private tag = new CanvasPanel(560, 56, 0.34, true);
   private alert = new CanvasPanel(1024, 300, 0.9, true);
   private keys = ['', '', '', ''];
 
@@ -115,7 +136,7 @@ export class VrHud {
     // Rig frame: origin at the eye, -Z forward, +X right
     this.speed.mesh.position.set(0, -0.17, -1.25);
     this.tag.mesh.position.set(0, -0.1, -1.25);
-    this.side.mesh.position.set(0.56, -0.36, -1.15);
+    this.side.mesh.position.set(0.58, -0.44, -1.15);
     this.alert.mesh.position.set(0, 0.2, -1.5);
     for (const p of [this.speed, this.side, this.alert, this.tag]) {
       p.mesh.lookAt(0, 0, 0);
@@ -136,9 +157,9 @@ export class VrHud {
   }
 
   update(s: HudState) {
-    const fb = feedbackView(s.quiet, s.score, s.glance);
+    const fb = feedbackView(s.quiet, s.score, s.glance, s.need ?? null, s.alert ?? null);
     const c = s.cluster;
-    const sp = s.show && c ? { kmh: Math.round(c.kmh), lim: c.limit, gear: c.gear, l: c.sigL, r: c.sigR, b: c.blink, li: c.lights, hb: c.handbrake, cr: c.cruise ?? null, off: !!c.engineOff, score: fb.score } : null;
+    const sp = s.show && c ? { kmh: Math.round(c.kmh), lim: c.limit, gear: c.gear, l: c.sigL, r: c.sigR, b: c.blink, li: c.lights, hb: c.handbrake, cr: c.cruise ?? null, off: !!c.engineOff, score: fb.score, gap: s.gap ? [fmtGap(Math.max(0, s.gap.gap)) + '/' + fmtGap(s.gap.need) + ' m', followState(s.gap.gap, s.gap.need)] as const : null } : null;
     this.redraw(0, this.speed, sp, (g) => {
       const d = sp!;
       box(g, 0, 0, 768, 160, BG, 24);
@@ -151,7 +172,8 @@ export class VrHud {
       text(g, String(d.lim), 330, 82, 40, '#111', 700, 'center');
       text(g, d.gear, 410, 62, 52, C.accent, 700);
       const tags = [d.off ? 'Motor durdu' : '', d.hb ? 'El freni' : '', d.li ? 'Far' : '', d.cr ? `Sabit ${d.cr}` : ''].filter(Boolean).join('  ');
-      text(g, tags, 410, 122, 26, d.off || d.hb ? C.bad : C.dim, 600, 'left', 270);
+      if (d.gap && !d.off && !d.hb) text(g, 'Takip ' + d.gap[0], 410, 126, 26, C[d.gap[1]], 600, 'left', 270);
+      else text(g, tags, 410, 126, 26, d.off || d.hb ? C.bad : C.dim, 600, 'left', 270);
       if (d.score != null) {
         text(g, String(d.score), 670, 58, 48, tone(d.score), 700, 'right');
         text(g, 'puan', 670, 96, 22, C.dim, 500, 'right');
@@ -159,7 +181,9 @@ export class VrHud {
     });
 
     const n = s.nav;
-    const side = s.show && (n || s.mission || s.meter) ? {
+    const chips = s.chips ?? [];
+    const side = s.show && (n || s.mission || s.meter || chips.length) ? {
+      ch: chips.slice(0, 2),
       n: n ? { a: n.arrow, d: n.dist > 0 ? formatDistance(n.dist) : '', t: cleanText(n.text), l: n.lanes ? { ok: n.lanes.ok, cur: n.lanes.current, h: cleanText(n.lanes.hint) } : null } : null,
       m: s.mission,
       me: s.meter ? { l: s.meter.label, v: Math.round(s.meter.v) } : null,
@@ -191,9 +215,15 @@ export class VrHud {
         box(g, 28, y + 56, Math.max(10, 5.84 * Math.min(100, side!.me.v)), 10, tone(side!.me.v), 5);
         y += 96;
       }
+      for (const ch of side!.ch) {
+        box(g, 0, y, 640, 84, BG, 22);
+        box(g, 14, y + 16, 8, 52, ch.tone === 'warn' ? C.warn : ch.tone === 'bad' ? C.bad : ch.tone === 'good' ? C.good : C.accent, 4);
+        para(g, ch.text, 38, y + 8, 25, 584, C.text, 2);
+        y += 94;
+      }
       if (side!.m) {
         const m = side!.m;
-        const h = Math.min(560 - y, 300);
+        const h = Math.min(720 - y, 300);
         box(g, 0, y, 640, h, BG, 22);
         text(g, m.title, 28, y + 36, 26, C.dim, 600, 'left', 420);
         text(g, m.timer, 612, y + 36, 26, C.dim, 600, 'right');
@@ -203,15 +233,21 @@ export class VrHud {
       }
     });
 
-    this.redraw(3, this.tag, fb.glance, (g) => {
-      box(g, 0, 0, 320, 56, BG, 28);
-      text(g, fb.glance!, 160, 29, 30, C.good, 600, 'center');
+    const tag = fb.glance ?? fb.need;
+    this.redraw(3, this.tag, tag ? [tag, !!fb.glance] : null, (g) => {
+      box(g, 0, 0, 560, 56, BG, 28);
+      text(g, tag!, 280, 29, 30, fb.glance ? C.good : C.warn, 600, 'center', 520);
     });
-    const al = s.stimulus || s.toasts.length ? { st: s.stimulus ? cleanText(s.stimulus) : null, t: s.toasts.map((t) => [t.text, t.kind] as const) } : null;
+    const al = s.stimulus || fb.alert || s.toasts.length ? { fcw: fb.alert, st: s.stimulus ? cleanText(s.stimulus) : null, t: s.toasts.map((t) => [t.text, t.kind] as const) } : null;
     this.redraw(2, this.alert, al, (g) => {
       if (al!.st) {
         box(g, 212, 40, 600, 200, 'rgba(170,40,36,0.95)', 28);
         text(g, al!.st, 512, 142, 110, '#fff', 800, 'center', 560);
+        return;
+      }
+      if (al!.fcw) {
+        box(g, 62, 150, 900, 130, 'rgba(170,40,36,0.95)', 24);
+        text(g, al!.fcw, 512, 216, 60, '#fff', 800, 'center', 850);
         return;
       }
       let y = 300 - al!.t.length * 104;

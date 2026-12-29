@@ -6,7 +6,13 @@ export type Pulse = { intensity: number; ms: number };
 /** Remove emoji and pictographs from text that comes from the desktop UI. */
 export function cleanText(s: string): string {
   return s
+    .replace(/<small>/g, ' · ')
     .replace(/<[^>]*>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
     .replace(/[✓✔]/g, 'evet')
     .replace(/[✗✘✖]/g, 'hayır')
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}]/gu, '')
@@ -19,6 +25,7 @@ export function hapticFor(e: Pick<CoachEvent, 'kind' | 'severity'>, quiet: boole
   if (quiet) return null;
   if (e.kind === 'hard_crash' || e.kind === 'collision_pedestrian') return { intensity: 1, ms: 450 };
   if (e.kind === 'collision_vehicle' || e.kind === 'collision_static') return { intensity: 0.85, ms: 280 };
+  if (e.kind === 'aeb' || e.kind === 'fcw') return { intensity: 0.7, ms: 220 };
   if (!hints) return null;
   if (e.severity === 'critical') return { intensity: 0.8, ms: 260 };
   if (e.severity === 'major') return { intensity: 0.6, ms: 180 };
@@ -35,12 +42,13 @@ export const GLANCE_LABEL: Record<string, string> = {
   generic: 'Kontrol',
 };
 
-export type FeedbackView = { score: number | null; glance: string | null };
+export type FeedbackView = { score: number | null; glance: string | null; need: string | null; alert: string | null };
+export type NeedHint = { label: string; done: boolean };
 
 /** Everything on the VR HUD that counts as coaching feedback passes through here. */
-export function feedbackView(quiet: boolean, score: number | null, glance: string): FeedbackView {
-  if (quiet) return { score: null, glance: null };
-  return { score, glance: GLANCE_LABEL[glance] ?? null };
+export function feedbackView(quiet: boolean, score: number | null, glance: string, need: NeedHint | null = null, alert: string | null = null): FeedbackView {
+  if (quiet) return { score: null, glance: null, need: null, alert: null };
+  return { score, glance: GLANCE_LABEL[glance] ?? null, need: need && !need.done ? cleanText(need.label) + ': aynaya bak' : null, alert: alert ? cleanText(alert) : null };
 }
 
 /** Comfort vignette strength 0..1 from turning and acceleration. */

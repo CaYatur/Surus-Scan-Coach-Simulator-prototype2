@@ -128,6 +128,11 @@ class App implements AppApi, HostSource, VrHost {
   vrCloseDesktopUi() {
     this.screens.closeOverlay();
     if (this.session) this.screens.hideMenus();
+    else if (this.screens.pageBusy) {
+      // A DOM practice test cannot be seen inside the headset
+      this.screens.hideMenus();
+      this.screens.show('main');
+    }
   }
 
   vrEnded() {

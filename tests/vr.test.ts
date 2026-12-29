@@ -168,7 +168,7 @@ describe('baş hareketiyle kontrol', () => {
     const h = new HeadCheck(layout);
     expect(h.update(0.05, 25 * D, 0)).toBe('none');
     expect(h.update(0.05, 0, 0)).toBe('none');
-    for (let i = 0; i < 6; i++) h.update(0.05, 25 * D, 0);
+    for (let i = 0; i < 8; i++) h.update(0.05, 25 * D, 0);
     expect(h.glance).toBe('mirrorL');
     expect(h.update(0.05, 0, 0)).toBe('none');
   });
@@ -184,14 +184,14 @@ describe('VR geri bildirim ve konfor', () => {
   it('kontrol grubunda geri bildirim yok', () => {
     expect(hapticFor({ kind: 'red_light', severity: 'critical' }, true, true)).toBeNull();
     expect(hapticFor({ kind: 'collision_vehicle', severity: 'major' }, true, true)).toBeNull();
-    expect(feedbackView(true, 80, 'mirrorL')).toEqual({ score: null, glance: null });
+    expect(feedbackView(true, 80, 'mirrorL', { label: 'Kalkış', done: false }, 'FREN!')).toEqual({ score: null, glance: null, need: null, alert: null });
   });
 
   it('normal modda titreşim ve puan', () => {
     expect(hapticFor({ kind: 'collision_vehicle', severity: 'major' }, false, false)?.intensity).toBeGreaterThan(0.5);
     expect(hapticFor({ kind: 'speeding', severity: 'minor' }, false, true)).not.toBeNull();
     expect(hapticFor({ kind: 'speeding', severity: 'minor' }, false, false)).toBeNull();
-    expect(feedbackView(false, 80, 'mirrorL')).toEqual({ score: 80, glance: 'Sol ayna' });
+    expect(feedbackView(false, 80, 'mirrorL', { label: 'Kalkış', done: false })).toEqual({ score: 80, glance: 'Sol ayna', need: 'Kalkış: aynaya bak', alert: null });
   });
 
   it('emojileri temizler', () => {

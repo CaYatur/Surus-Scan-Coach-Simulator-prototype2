@@ -8,6 +8,7 @@ import { letterGrade } from '../coach/metrics';
 import { MISSIONS, missionById } from '../missions/catalog';
 import type { MissionDef } from '../missions/mission';
 import { MAPS } from '../world/mapDefs';
+import { PROVINCES, REGIONS, provinceByCode, regionalWeather, type Province, type RegionId } from '../world/provinces';
 import { TIME_LABEL, WEATHER_LABEL, type TimeOfDay, type Weather } from '../world/environment';
 import type { ReportData, Session, SessionConfig } from '../game/session';
 import type { ReportActions } from '../ui/report';
@@ -73,6 +74,7 @@ export class VrPages {
   private tab = 'vr';
   private reportTab = 'summary';
   private cfg: SessionConfig | null = null;
+  private region: RegionId = 'marmara';
   constructor(private h: PageHost) {}
 
   private go(fn: () => Page) {
@@ -148,6 +150,8 @@ export class VrPages {
       const c = this.cfg!;
       const s = settings.get();
       const cars = { hatch: 'Hatchback', sedan: 'Sedan', suv: 'SUV' } as const;
+      const prov = experiment.active ? null : provinceByCode(s.province);
+      const provRow = experiment.active ? [] : [{ id: 'prov', label: 'İl: ' + (prov ? prov.plate + ' ' + prov.name : 'Genel şehir'), press: () => this.provinces() }];
       return {
         id: 'free',
         title: 'Serbest sürüş',
@@ -161,10 +165,49 @@ export class VrPages {
             { id: 'traffic', label: 'Trafik yoğunluğu', value: densL(c.traffic), press: (d) => (c.traffic = cycle(dens, nearest(dens, c.traffic), d)) },
             { id: 'peds', label: 'Yaya yoğunluğu', value: densL(c.peds), press: (d) => (c.peds = cycle(dens, nearest(dens, c.peds), d)) },
             { id: 'car', label: 'Araç', value: cars[s.playerCar], press: (d) => settings.update({ playerCar: cycle(['hatch', 'sedan', 'suv'] as const, s.playerCar, d) }) },
-          ]),
+            ...provRow,
+          ], 166, 70),
           { id: 'start', x: X, y: 740, w: FULL, h: 84, label: 'Sürüşe başla', kind: 'primary', press: () => { storage.set(LAST_CFG, c); this.h.start({ ...c }); } },
           this.backBtn(back),
         ],
+      };
+    });
+  }
+
+  private pickProvince(p: Province | null) {
+    settings.update({ province: p?.code ?? 0 });
+    if (p && this.cfg) this.cfg.weather = regionalWeather(REGIONS[p.region], Math.random());
+    if (this.cfg) storage.set(LAST_CFG, this.cfg);
+    this.free();
+  }
+
+  private provinces() {
+    const back = () => this.free();
+    this.go(() => ({
+      id: 'regions',
+      title: 'İl seçimi',
+      subtitle: 'Önce bir bölge seç',
+      back,
+      widgets: [
+        ...this.grid([
+          ...(Object.keys(REGIONS) as RegionId[]).map((k) => ({ id: 'r-' + k, label: REGIONS[k].name, press: () => { this.region = k; this.provinceList(); } })),
+          { id: 'none', label: 'Genel şehir', kind: 'ghost' as const, press: () => this.pickProvince(null) },
+        ], 180, 110),
+        this.backBtn(back),
+      ],
+    }));
+  }
+
+  private provinceList() {
+    const back = () => this.provinces();
+    this.go(() => {
+      const cur = settings.get().province;
+      const list = PROVINCES.filter((p) => p.region === this.region).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+      return {
+        id: 'provinces',
+        title: REGIONS[this.region].name,
+        back,
+        widgets: [...list.map((p, i): Widget => ({ id: 'p' + p.code, x: X + (i % 4) * 295, y: 150 + Math.floor(i / 4) * 110, w: 283, h: 96, kind: 'tab', active: p.code === cur, label: p.plate + ' ' + p.name, press: () => this.pickProvince(p) })), this.backBtn(back)],
       };
     });
   }
@@ -287,6 +330,13 @@ export class VrPages {
           { id: 'sh', label: 'Koltuk yüksekliği', value: signed(s.seatHeight), press: (d) => settings.update({ seatHeight: step(s.seatHeight, d, 0.2, -1, 1) }) },
           { id: 'sf', label: 'Koltuk ileri / geri', value: signed(s.seatForward), press: (d) => settings.update({ seatForward: step(s.seatForward, d, 0.2, -1, 1) }) },
         ];
+      } else if (this.tab === 'assist' && !experiment.active) {
+        rows = [
+          { id: 'fcw', label: 'Ön çarpışma uyarısı', value: onOff(s.collisionWarning), press: () => settings.update({ collisionWarning: !s.collisionWarning }) },
+          { id: 'aeb', label: 'Otomatik acil fren', value: onOff(s.autoBrake), press: () => settings.update({ autoBrake: !s.autoBrake }) },
+          { id: 'ghost', label: 'Hayalet araç', value: onOff(s.ghostCar), press: () => settings.update({ ghostCar: !s.ghostCar }) },
+          { id: 'gsrc', label: 'Hayalet kaynağı', value: s.ghostSource === 'best' ? 'En iyi sürüş' : 'Önceki sürüş', press: () => settings.update({ ghostSource: s.ghostSource === 'best' ? 'last' : 'best' }) },
+        ];
       } else {
         const vol = [0, 0.25, 0.5, 0.7, 1];
         rows = [
@@ -309,7 +359,7 @@ export class VrPages {
         subtitle: this.tab === 'vr' ? 'Performans profilindeki çözünürlük değişimi VR yeniden açılınca uygulanır' : ' ',
         back,
         focus: rows[0].id,
-        widgets: [...this.tabs([['vr', 'VR ve konfor'], ['drive', 'Sürüş'], ['other', 'Ses ve gösterge']], this.tab, (k) => (this.tab = k)), ...this.rows(rows, 244, 72), this.backBtn(back)],
+        widgets: [...this.tabs([['vr', 'VR ve konfor'], ['drive', 'Sürüş'], ['other', 'Ses ve gösterge'], ...(experiment.active ? [] : [['assist', 'Asistanlar'] as [string, string]])], this.tab, (k) => (this.tab = k)), ...this.rows(rows, 244, 72), this.backBtn(back)],
       };
     });
   }
