@@ -35,6 +35,7 @@ import { CONDITION_LABEL, clearSummaryLog, experiment, loggedSummaries, summaryC
 import type { ReportData } from '../game/session';
 import type { ReportActions } from './report';
 import { signQuiz } from './signQuiz';
+import { clearGhosts, ghostCount } from '../game/ghost';
 
 export interface AppApi {
   startSession(cfg: SessionConfig): void;
@@ -314,6 +315,7 @@ export class Screens {
       el('div', { class: 'field' }, [el('label', { text: 'Araç' }), carRow]),
       this.toggleRow('Sürpriz olaylar', 'surpriseEvents', 'Ani fren yapan araçlar, yola çıkan yayalar (tepki ölçümü)'),
       this.toggleRow('Yol rehber çizgisi', 'routeGuideLine', 'Navigasyon rotası yolda mavi oklarla gösterilir'),
+      experiment.active ? null : this.toggleRow('Otomatik acil fren', 'autoBrake', 'Çarpışma riski yükselince araç kendisi frenler'),
     ]);
     void s;
     const start = this.btn('Sürüşe Başla ▶', 'primary big', () => {
@@ -588,6 +590,7 @@ export class Screens {
       ['tarama', 'Tarama modu'],
       ['ses', 'Ses'],
       ['koc', 'Koçluk'],
+      ['asistan', 'Asistanlar'],
       ['baglanti', 'Telefon Ekranı'],
       ['deney', 'Deney'],
       ['veri', 'Veri'],
@@ -772,6 +775,28 @@ export class Screens {
           this.toggleRow('Sesli navigasyon', 'voiceNav', 'Türkçe konuşma sentezi (tarayıcı desteğine bağlı)'),
           this.toggleRow('Sesli koç uyarıları', 'voiceCoach', 'İhlalleri sesli okur'),
         ];
+      case 'asistan': {
+        if (experiment.active) return [el('p', { class: 'exp-lock', text: '🔒 Deney modu açıkken çarpışma asistanı ve hayalet araç kapalıdır.' })];
+        const src = el('div', { class: 'seg' });
+        for (const [v, t] of [['best', 'En iyi sürüş'], ['last', 'Önceki sürüş']] as const) {
+          const b = el('button', { class: s.ghostSource === v ? 'active' : '', text: t });
+          b.onclick = () => {
+            settings.update({ ghostSource: v });
+            redraw();
+          };
+          src.append(b);
+        }
+        return [
+          this.toggleRow('Ön çarpışma uyarısı', 'collisionWarning', 'Öndeki araca veya yayaya çarpma riski oluşunca uyarır'),
+          this.toggleRow('Otomatik acil fren', 'autoBrake', 'Çarpışma kaçınılmaz hale gelince aracı kendisi frenler. Müdahaleler raporda listelenir'),
+          this.toggleRow('Hayalet araç', 'ghostCar', 'Aynı görevdeki ya da haritadan seçilen aynı rotadaki sürüşünüzü yarı saydam bir araç olarak gösterir'),
+          el('div', { class: 'field' }, [el('label', { text: 'Hayalet kaynağı' }), src, el('small', { class: 'muted', text: 'En iyi sürüş: önce yüksek puan, eşitlikte kısa süre. Kayıtlar yalnızca bu cihazda tutulur.' })]),
+          this.btn(`Hayalet kayıtlarını sil (${ghostCount()})`, 'ghost', () => {
+            clearGhosts();
+            redraw();
+          }),
+        ];
+      }
       case 'koc': {
         const hud = el('div', { class: 'seg' });
         for (const [v, t] of [['full', 'Tam'], ['minimal', 'Sade'], ['off', 'Kapalı']] as const) {

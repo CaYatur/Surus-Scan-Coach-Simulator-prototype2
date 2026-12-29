@@ -48,6 +48,7 @@ export class Hud {
   private conditionsEl: HTMLElement;
   private lastMission = '';
   private chips: HTMLElement;
+  private alertEl: HTMLElement;
   private chipEls = new Map<string, { el: HTMLElement; html: string }>();
   mode: HudMode = 'full';
   /** False in the experiment's control condition: no score, coaching feed or scan coaching. */
@@ -120,7 +121,8 @@ export class Hud {
     this.toasts = el('div', { class: 'toasts' });
     this.stim = el('div', { class: 'stimulus hidden' });
     this.crashFlash = el('div', { class: 'crash-flash' });
-    this.root.append(this.toasts, this.stim, this.crashFlash);
+    this.alertEl = el('div', { class: 'fcw-alert hidden' });
+    this.root.append(this.toasts, this.stim, this.crashFlash, this.alertEl);
     this.hintBar = el('div', { class: 'hint-bar', html: '' });
     this.root.append(this.hintBar);
     this.fpsEl = el('div', { class: 'fps hidden' });
@@ -285,6 +287,12 @@ export class Hud {
     while (this.toasts.children.length > 3) this.toasts.firstChild?.remove();
     setTimeout(() => t.classList.add('out'), ms);
     setTimeout(() => t.remove(), ms + 400);
+  }
+
+  /** Collision-assist banner. */
+  alert(text: string | null) {
+    this.alertEl.classList.toggle('hidden', !text);
+    if (text && this.alertEl.textContent !== text) this.alertEl.textContent = text;
   }
 
   stimulus(text: string | null) {

@@ -58,6 +58,11 @@ export type Settings = {
   surpriseEvents: boolean;
   emergencyVehicles: boolean;
   endOnHardCrash: boolean;
+  // Driver assists
+  collisionWarning: boolean;
+  autoBrake: boolean;
+  ghostCar: boolean;
+  ghostSource: 'best' | 'last';
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -101,6 +106,10 @@ export const DEFAULT_SETTINGS: Settings = {
   surpriseEvents: true,
   emergencyVehicles: true,
   endOnHardCrash: false,
+  collisionWarning: true,
+  autoBrake: false,
+  ghostCar: true,
+  ghostSource: 'best',
 };
 
 const KEY = 'ssc-settings-v1';

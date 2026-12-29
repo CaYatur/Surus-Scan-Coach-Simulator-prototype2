@@ -86,6 +86,15 @@ function extraCards(d: ReportData): string {
       <tr><td>Levha ihlali</td><td>${st.signRules.violations}</td></tr>
     </tbody></table></div>`);
   }
+  const as = d.assists;
+  if (as?.enabled) {
+    const rows = as.log.slice(0, 12).map((l) => `<tr><td>${Math.floor(l.t / 60)}:${String(Math.floor(l.t % 60)).padStart(2, '0')}</td><td>${l.level === 'brake' ? '🛑 Acil fren' : '⚠ Uyarı'}</td><td>${l.target === 'pedestrian' ? 'Yaya' : 'Araç'}</td><td>${l.kmh} km/h</td><td>${l.gap} m</td><td>${l.ttc.toFixed(1)} sn</td></tr>`).join('');
+    cards.push(`<div class="card"><h3>🛡️ Çarpışma önleme asistanı</h3>${rows ? `<p class="muted small">${as.log.filter((l) => l.level === 'warn').length} uyarı · ${as.log.filter((l) => l.level === 'brake').length} otomatik fren</p><table class="tbl"><thead><tr><th>Zaman</th><th>Müdahale</th><th>Hedef</th><th>Hız</th><th>Mesafe</th><th>TTC</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">Bu sürüşte uyarı veya müdahale gerekmedi.</p>'}</div>`);
+  }
+  if (as?.ghost && (as.ghost.saved || as.ghost.delta != null)) {
+    const g = as.ghost;
+    cards.push(`<div class="card"><h3>👻 Hayalet araç</h3>${g.delta != null ? `<p>${g.source} ile süre farkı: <b>${g.delta <= 0 ? '−' : '+'}${Math.abs(g.delta).toFixed(1)} sn</b> (${g.delta <= 0 ? 'daha hızlı' : 'daha yavaş'})</p>` : ''}<p class="muted small">${g.saved === 'best' ? 'Bu sürüş yeni en iyi hayalet olarak kaydedildi.' : g.saved ? 'Bu sürüş önceki sürüş hayaleti olarak kaydedildi.' : ''}</p></div>`);
+  }
   // @extra-cards
   return cards.length ? `<div class="grid2">${cards.join('')}</div>` : '';
 }

@@ -31,6 +31,9 @@ import { FOLLOW_MIN_KMH, LEAD_SEARCH_M, fmtGap, followRange, requiredGap } from 
 import { NEED_LABEL } from '../coach/scan';
 import { hasPriority, ROLE_LABEL, RULE_INFO } from '../world/roadRules';
 import { esc } from '../ui/dom';
+import { assistAllowed, CollisionAssist, type AssistLog, type Obstacle } from '../vehicle/assist';
+import { GhostCar } from '../vehicle/ghostCar';
+import { fmtDelta, ghostKey, GhostRecorder, GhostReplay, loadGhost, saveGhost } from './ghost';
 
 export type SessionConfig = {
   mapId: 'training' | 'city';
@@ -62,6 +65,8 @@ export type ReportData = {
   at: number;
   /** Profile session id when this drive was saved. Null for guests and very short drives. */
   sessionId: string | null;
+  /** Driver-assist activity in this segment. */
+  assists?: { enabled: boolean; log: AssistLog[]; ghost: { source: string; delta: number | null; saved: 'best' | 'last' | null } | null };
 };
 
 export type SessionUI = {
@@ -133,6 +138,14 @@ export class Session implements MissionHost {
   private q: QualityProfile;
   private playerInfo: PlayerInfo = { x: 0, z: 0, heading: 0, speed: 0, length: 4, width: 1.8 };
   private tmpV = new THREE.Vector3();
+  private assist = new CollisionAssist();
+  private assistLog: AssistLog[] = [];
+  private assistUsed = false;
+  private obstacles: Obstacle[] = [];
+  private ghostRec = new GhostRecorder();
+  private ghost: { key: string; t0: number; replay: GhostReplay | null; route: boolean } | null = null;
+  private ghostCar: GhostCar | null = null;
+  private ghostDelta: { time: number; dist: number } | null = null;
 
   constructor(
     bundle: WorldBundle,
@@ -288,6 +301,12 @@ export class Session implements MissionHost {
     this.runner = null;
     this.segment = 'free';
     this.onSegment?.();
+    this.assist.reset();
+    this.assistLog = [];
+    this.assistUsed = false;
+    this.hud.alert(null);
+    this.stopGhost();
+    if (def) this.startGhost(ghostKey(this.bundle.map.id, def.id, this.dyn.x, this.dyn.z), false);
     if (def) {
       this.segment = def.category === 'calibration' ? 'calibration' : 'mission';
       this.runner = new MissionRunner(def, this);
@@ -343,7 +362,126 @@ export class Session implements MissionHost {
     this.bundle.setDensity(q, this.cfg.traffic, this.cfg.peds);
   }
 
+  // ——————————————————————————— assists ———————————————————————————
+
+  private get inExperiment() {
+    return !!this.exp.participant || experiment.active;
+  }
+
+  private applyAssist(d: FrameInput['drive'], dt: number): FrameInput['drive'] {
+    const s = settings.get();
+    const warn = assistAllowed(s.collisionWarning, this.inExperiment);
+    const brake = assistAllowed(s.autoBrake, this.inExperiment);
+    if ((!warn && !brake) || this.dyn.gearMode !== 'D') {
+      if (this.assist.level !== 'none') {
+        this.assist.reset();
+        this.hud.alert(null);
+      }
+      return d;
+    }
+    this.assistUsed = true;
+    const dyn = this.dyn;
+    const obs = this.obstacles;
+    obs.length = 0;
+    for (const c of this.bundle.traffic.cars) {
+      if (Math.abs(c.x - dyn.x) > 110 || Math.abs(c.z - dyn.z) > 110) continue;
+      obs.push({ x: c.x, z: c.z, vx: Math.sin(c.heading) * c.v, vz: Math.cos(c.heading) * c.v, length: c.length, width: c.width, heading: c.heading, kind: 'vehicle' });
+    }
+    for (const p of this.bundle.peds.peds) {
+      if (!p.crossing || p.down || Math.abs(p.x - dyn.x) > 80 || Math.abs(p.z - dyn.z) > 80) continue;
+      obs.push({ x: p.x, z: p.z, vx: 0, vz: 0, length: 0.6, width: 0.6, heading: 0, kind: 'pedestrian' });
+    }
+    const curvature = Math.tan(dyn.steerAngle) / dyn.p.wheelBase;
+    const r = this.assist.update(dt, this.elapsed - this.segStart, { ...this.playerInfo, curvature, grip: dyn.grip }, obs, { warn, brake });
+    const who = (k?: string) => (k === 'pedestrian' ? 'Yaya' : 'Araç');
+    if (r.started) {
+      const l = r.started;
+      this.assistLog.push(l);
+      const info = `${who(l.target)} · ${l.gap} m · TTC ${l.ttc.toFixed(1)} sn · ${l.kmh} km/h`;
+      if (l.level === 'brake') {
+        this.cruise.on = false;
+        this.monitor.emit('aeb', dyn.x, dyn.z, `Otomatik acil fren devreye girdi (${info})`, l.ttc);
+      } else {
+        this.monitor.emit('fcw', dyn.x, dyn.z, `Çarpışma uyarısı (${info})`, l.ttc);
+        audio.cue('warn');
+      }
+    }
+    const lv = this.assist.level;
+    this.hud.alert(lv === 'brake' ? '🛑 OTOMATİK ACİL FREN' : lv === 'warn' ? `⚠ ${this.assist.threat?.kind === 'pedestrian' ? 'YAYA' : 'ÇARPIŞMA RİSKİ'} — FREN!` : null);
+    if (!r.brake) return d;
+    return { ...d, throttle: 0, brake: Math.max(d.brake, r.brake) };
+  }
+
+  private startGhost(key: string, route: boolean) {
+    this.stopGhost();
+    if (this.inExperiment) return;
+    const s = settings.get();
+    const run = loadGhost(key, s.ghostSource);
+    this.ghost = { key, t0: this.elapsed, replay: run ? new GhostReplay(run) : null, route };
+    this.ghostRec.reset();
+    this.ghostRec.push(0, this.dyn.x, this.dyn.z, this.dyn.heading, true);
+    if (run && !this.ghostCar) {
+      this.ghostCar = new GhostCar(s.playerCar);
+      this.bundle.scene.add(this.ghostCar.root);
+    }
+    if (run && s.ghostCar) this.hud.toast(`👻 ${s.ghostSource === 'best' ? 'En iyi' : 'Önceki'} sürüşünüzün hayaleti sizinle`, 'info', 2600);
+  }
+
+  private stopGhost() {
+    this.ghost = null;
+    this.ghostDelta = null;
+    if (this.ghostCar) this.ghostCar.root.visible = false;
+    this.hud.setChip('ghost', null);
+  }
+
+  private finishGhost(success: boolean, score: number): 'best' | 'last' | null {
+    const g = this.ghost;
+    if (!g || !success || this.inExperiment) return null;
+    const t = this.elapsed - g.t0;
+    this.ghostRec.push(t, this.dyn.x, this.dyn.z, this.dyn.heading, true);
+    if (this.ghostRec.data.length < 20) return null;
+    return saveGhost({ key: g.key, at: Date.now(), duration: t, score, data: this.ghostRec.data }) ? 'best' : 'last';
+  }
+
+  private updateGhost() {
+    const g = this.ghost;
+    if (!g) return;
+    const t = this.elapsed - g.t0;
+    this.ghostRec.push(t, this.dyn.x, this.dyn.z, this.dyn.heading);
+    if (!g.replay || !this.ghostCar) return;
+    if (!assistAllowed(settings.get().ghostCar, this.inExperiment)) {
+      this.ghostCar.root.visible = false;
+      this.ghostDelta = null;
+      return;
+    }
+    const p = g.replay.pose(t);
+    this.ghostCar.place(p.x, p.z, p.heading, Math.hypot(p.x - this.dyn.x, p.z - this.dyn.z));
+    this.ghostDelta = g.replay.delta(t, this.dyn.x, this.dyn.z);
+  }
+
+  private updateAssistChips() {
+    const g = this.ghost;
+    const on = !!g?.replay && assistAllowed(settings.get().ghostCar, this.inExperiment);
+    if (!on) this.hud.setChip('ghost', null);
+    else {
+      const d = this.ghostDelta;
+      const name = settings.get().ghostSource === 'best' ? 'En iyi sürüş' : 'Önceki sürüş';
+      if (!d) this.hud.setChip('ghost', `👻 <b>Hayalet</b><small>${name} · rotanın dışındasınız</small>`);
+      else {
+        const m = Math.round(Math.abs(d.dist));
+        this.hud.setChip('ghost', `👻 <b>${fmtDelta(d.time)}</b><small>${name} · ${m < 2 ? 'başa baş' : `${m} m ${d.dist > 0 ? 'öndesiniz' : 'geridesiniz'}`}</small>`, d.time <= 0.05 ? 'good' : 'bad');
+      }
+    }
+    const s = settings.get();
+    const aeb = assistAllowed(s.autoBrake, this.inExperiment);
+    this.hud.setChip('aeb', aeb ? '🛡️ <b>Acil fren asistanı açık</b>' : null, 'good');
+  }
+
   dispose() {
+    this.ghostCar?.dispose();
+    this.ghostCar = null;
+    this.hud.alert(null);
+    this.hud.clearChips();
     this.bundle.scene.remove(this.car.root);
     this.bundle.reset();
     this.hud.stimulus(null);
@@ -506,7 +644,7 @@ export class Session implements MissionHost {
 
     // ——— Physics (sub-stepped) ———
     const crashed = this.hardCrashAt >= 0;
-    const drive = crashed ? { throttle: 0, brake: 1, steer: 0, handbrake: 1, clutch: 1 } : this.applyCruise(inp.drive, dt);
+    const drive = crashed ? { throttle: 0, brake: 1, steer: 0, handbrake: 1, clutch: 1 } : this.applyAssist(this.applyCruise(inp.drive, dt), dt);
     const steps = Math.ceil(dt / (1 / 120));
     const h = dt / steps;
     for (let i = 0; i < steps; i++) {
@@ -640,8 +778,14 @@ export class Session implements MissionHost {
     // ——— Navigation & mission ———
     b.nav.update(dt, { x: this.dyn.x, z: this.dyn.z, heading: this.dyn.heading }, q, s.voiceNav);
     b.nav.guide.setVisible(s.routeGuideLine);
+    this.updateGhost();
     if (b.nav.arrived) {
       b.clearMarker('free');
+      if (this.ghost?.route) {
+        const saved = this.finishGhost(true, 0);
+        if (saved === 'best' && this.ghost.replay && settings.get().ghostCar) this.hud.toast('👻 Bu rotada yeni en iyi süre', 'good', 2600);
+        this.stopGhost();
+      }
       // Mission steps still read `arrived` this frame. Free drive drops the pin and the route.
       if (!this.runner) {
         b.nav.clear();
@@ -917,6 +1061,7 @@ export class Session implements MissionHost {
       hud.setHeadway(last?.gap ?? null, last?.reqGap ?? null);
       hud.setNav(b.nav.instruction);
       this.updateRoadChip();
+      this.updateAssistChips();
       const scan = this.monitor.scan;
       const ago = (k: 'mirrorL' | 'mirrorR' | 'mirrorRear' | 'shoulderL' | 'shoulderR') => {
         for (let i = scan.glances.length - 1; i >= 0; i--) if (scan.glances[i].kind === k || scan.glances[i].kind === 'generic') return this.elapsed - scan.glances[i].end;
@@ -1064,6 +1209,7 @@ export class Session implements MissionHost {
           { label: 'Omuz kontrolü', value: String(this.monitor.scan.count('shoulderL') + this.monitor.scan.count('shoulderR')) },
           { label: 'Manevra', value: String(man) },
           { label: 'Risk', value: res.risk },
+          ...(this.assistLog.length ? [{ label: 'Çarpışma asistanı', value: `${this.assistLog.filter((l) => l.level === 'warn').length} uyarı · ${this.assistLog.filter((l) => l.level === 'brake').length} fren` }] : []),
         ],
         detail: captureSessionDetail({
           result: res,
@@ -1091,7 +1237,14 @@ export class Session implements MissionHost {
     }
     this.stimulus(null);
     this.meter(null);
+    this.hud.alert(null);
+    const hadGhost = !!this.ghost && !this.ghost.route;
+    const ghostDelta = this.ghost?.replay ? this.elapsed - this.ghost.t0 - this.ghost.replay.run.duration : null;
+    const saved = hadGhost ? this.finishGhost(!!mission?.success, res.overall) : null;
+    const ghostInfo = hadGhost && settings.get().ghostCar ? { source: settings.get().ghostSource === 'best' ? 'En iyi sürüş' : 'Önceki sürüş', delta: mission?.success ? ghostDelta : null, saved } : null;
+    this.stopGhost();
     this.ui.showReport({
+      assists: { enabled: this.assistUsed, log: this.assistLog, ghost: ghostInfo },
       result: res,
       events: [...this.monitor.events],
       samples: this.telemetry.samples,
@@ -1171,6 +1324,7 @@ export class Session implements MissionHost {
   /** Drop a destination set from the map (route, guide and beacon). */
   clearMapTarget() {
     const had = !!this.bundle.nav.route;
+    if (this.ghost?.route) this.stopGhost();
     this.bundle.nav.clear();
     this.bundle.clearMarker('free');
     this.hud.toast(had ? 'Hedef kaldırıldı' : 'Seçili hedef yok', had ? 'info' : 'warn');
@@ -1179,6 +1333,7 @@ export class Session implements MissionHost {
   /** Big-map click: navigate there (free drive). */
   navigateTo(x: number, z: number) {
     const ok = this.navigate(x, z, 'Seçilen hedef');
+    if (ok && !this.runner) this.startGhost(ghostKey(this.bundle.map.id, 'rota', this.dyn.x, this.dyn.z, this.bundle.nav.route!.dest), true);
     if (ok) {
       this.bundle.marker('free', this.bundle.nav.route!.dest.x, this.bundle.nav.route!.dest.z, { kind: 'beacon', color: 0x35a7ff });
       this.hud.toast('Rota oluşturuldu', 'good');

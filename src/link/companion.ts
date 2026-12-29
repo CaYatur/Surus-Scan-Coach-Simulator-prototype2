@@ -32,6 +32,8 @@ const KIND_ICON: Partial<Record<EventKind, string>> = {
   red_light: '🚦',
   yellow_risky: '🚦',
   stopline_over: '🚦',
+  fcw: '⚠️',
+  aeb: '🛑',
   yield_ok: '🔶',
   turn_banned: '🚫',
   overtake_banned: '🚫',

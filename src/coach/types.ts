@@ -77,6 +77,8 @@ export type EventKind =
   | 'turn_banned'
   | 'overtake_banned'
   | 'park_banned'
+  | 'fcw'
+  | 'aeb'
   | 'stopline_over';
 
 export type CoachEvent = {
@@ -149,6 +151,8 @@ export const EVENT_META: Record<EventKind, { label: string; component: Component
   stall: { label: 'Motor stop etti', component: 'puruzsuzluk', severity: 'minor' },
   zone_speeding: { label: 'Özel bölgede hız ihlali', component: 'kural', severity: 'major' },
   stopline_over: { label: 'Durma çizgisi aşıldı', component: 'kural', severity: 'minor' },
+  fcw: { label: 'Çarpışma uyarısı', component: 'guvenlik', severity: 'info' },
+  aeb: { label: 'Otomatik acil fren', component: 'guvenlik', severity: 'minor' },
   yield_ok: { label: 'Geçiş hakkına uyuldu', component: 'kural', severity: 'positive' },
   turn_banned: { label: 'Yasak dönüş / mecburi yöne uymama', component: 'kural', severity: 'major' },
   overtake_banned: { label: 'Sollama yasağı ihlali', component: 'kural', severity: 'major' },
