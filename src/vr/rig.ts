@@ -71,11 +71,11 @@ export function makeVignette(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMat
 /** Calm, cheap backdrop for the menus. */
 export function makeLobby(): THREE.Scene {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0e1217);
-  scene.fog = new THREE.Fog(0x0e1217, 4, 22);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x161c24 }));
+  scene.background = new THREE.Color(0x111315);
+  scene.fog = new THREE.Fog(0x111315, 4, 22);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a1c1f }));
   floor.position.y = -1.2;
-  const grid = new THREE.GridHelper(40, 40, 0x2a3644, 0x1f2833);
+  const grid = new THREE.GridHelper(40, 40, 0x3a3e43, 0x2a2d31);
   grid.position.y = -1.19;
   scene.add(floor, grid);
   return scene;

@@ -1,20 +1,25 @@
 import * as THREE from 'three';
 
+/** Same tokens as the design system in theme.css. */
 export const C = {
-  bg: '#12161c',
-  panel: '#1b2129',
-  panelHi: '#28313d',
-  line: '#2e3743',
-  text: '#eef1f5',
-  dim: '#9aa6b4',
-  accent: '#4c9be8',
-  accentBg: '#1f4f80',
-  good: '#5cb87a',
-  warn: '#e0a84a',
-  bad: '#e0645c',
+  bg: '#111315',
+  panel: '#1d2023',
+  panelHi: '#2c3136',
+  line: '#2c3035',
+  lineStrong: '#41464c',
+  text: '#f1f2f3',
+  text2: '#c9cdd1',
+  dim: '#a0a6ad',
+  accent: '#7fb0e6',
+  accentBg: '#2f6aa8',
+  accentHi: '#3878bb',
+  accentSoft: '#232b34',
+  good: '#6cc08b',
+  warn: '#e3b45c',
+  bad: '#ec756e',
 };
 
-export const font = (px: number, weight = 500) => `${weight} ${px}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
+export const font = (px: number, weight = 500) => `${Math.min(700, weight)} ${px}px "Plex Sans", "Segoe UI", system-ui, Roboto, Arial, sans-serif`;
 
 export function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath();
@@ -26,13 +31,13 @@ export function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: 
   g.closePath();
 }
 
-export function box(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, r = 12, stroke?: string) {
+export function box(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string, r = 8, stroke?: string) {
   roundRect(g, x, y, w, h, r);
   g.fillStyle = fill;
   g.fill();
   if (stroke) {
     g.strokeStyle = stroke;
-    g.lineWidth = 3;
+    g.lineWidth = 2;
     g.stroke();
   }
 }

@@ -821,7 +821,7 @@ export class Screens {
         }
         return [
           this.toggleRow('Ön çarpışma uyarısı', 'collisionWarning', 'Öndeki araca veya yayaya çarpma riski oluşunca uyarır'),
-          this.toggleRow('Otomatik acil fren', 'autoBrake', 'Çarpışma kaçınılmaz hale gelince aracı kendisi frenler. Müdahaleler raporda listelenir'),
+          this.toggleRow('Otomatik acil fren', 'autoBrake', 'Çarpışma kaçınılmaz hale gelince aracı kendisi frenler. Müdahaleler raporda listelenir. Kalibrasyon ve tepki ölçen görevlerde kapalıdır'),
           this.toggleRow('Hayalet araç', 'ghostCar', 'Aynı görevdeki ya da haritadan seçilen aynı rotadaki sürüşünüzü yarı saydam bir araç olarak gösterir'),
           el('div', { class: 'field' }, [el('label', { text: 'Hayalet kaynağı' }), src, el('small', { class: 'muted', text: 'En iyi sürüş: önce yüksek puan, eşitlikte kısa süre. Kayıtlar yalnızca bu cihazda tutulur.' })]),
           this.btn(`Hayalet kayıtlarını sil (${ghostCount()})`, 'ghost', () => {

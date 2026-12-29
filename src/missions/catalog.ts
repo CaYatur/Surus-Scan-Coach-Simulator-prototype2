@@ -529,6 +529,7 @@ function parallelSlot(h: MissionHost) {
 export const MISSIONS: MissionDef[] = [
   {
     id: 'calibration',
+    ownBraking: true,
     title: 'Kalibrasyon Programı',
     subtitle: 'Kişisel sürüş profilini çıkar',
     description:
@@ -557,6 +558,7 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'quick-calibration',
+    ownBraking: true,
     title: 'Hızlı Kalibrasyon',
     subtitle: '2 dakika serbest sürüş',
     description: 'Eğitim alanında 2 dakika boyunca kendi tarzında sür. Hız, ivme ve direksiyon alışkanlıkların temel profil olarak kaydedilir.',
@@ -625,6 +627,7 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'reaction-series',
+    ownBraking: true,
     title: 'Tepki Testi Serisi',
     subtitle: '3 ölçümle tepki süresi',
     description: 'Bulvarda farklı hızlarda üç ani "DUR!" uyarısı. Ortalama tepki süren ve duruş mesafen raporlanır.',
@@ -678,6 +681,7 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'school-zone',
+    ownBraking: true,
     title: 'Okul Bölgesi',
     subtitle: '30 km/h ve çocuk yayalar',
     description: 'Okul bölgesinden geç. Hız 30 km/h ile sınırlı; çocuklar aniden yola çıkabilir.',
@@ -694,6 +698,7 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'rush-hour',
+    ownBraking: true,
     title: 'Yoğun Saat',
     subtitle: 'Takip mesafesi ve ani fren',
     description: 'Akşam trafiği yoğun. Öndeki araç aniden fren yapacak; hızının yarısı kadar metre takip mesafesi bırak ve zamanında tepki ver.',

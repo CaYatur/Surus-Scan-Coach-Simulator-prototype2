@@ -13,6 +13,7 @@ import { TIME_LABEL, WEATHER_LABEL, type TimeOfDay, type Weather } from '../worl
 import type { ReportData, Session, SessionConfig } from '../game/session';
 import type { ReportActions } from '../ui/report';
 import type { Action } from '../input/input';
+import { iconNameFor } from '../ui/icons';
 import { C, box, para, text, tone } from './canvas';
 import { controlsTable } from './controls';
 import { cleanText } from './feedback';
@@ -42,6 +43,12 @@ const CAT: Record<string, string> = { calibration: 'Kalibrasyon', skill: 'Beceri
 const X = 56;
 const FULL = 1168;
 const HALF = 574;
+
+const GRID_ICON: Record<string, string | undefined> = {
+  free: 'car', missions: 'target', calib: 'compass', karne: 'clipboard-list', settings: 'settings', help: 'gamepad-2',
+  recenter: 'eye', exit: 'x', resume: 'play', finish: 'flag', map: 'map', board: 'target', vehicle: 'wrench',
+  restart: 'rotate-ccw', quit: 'house', none: 'globe',
+};
 
 const onOff = (v: boolean) => (v ? 'Açık' : 'Kapalı');
 function cycle<T>(list: readonly T[], cur: T, d: number): T {
@@ -97,7 +104,7 @@ export class VrPages {
   }
 
   private grid(items: Omit<Widget, 'x' | 'y' | 'w' | 'h'>[], top = 180, h = 110): Widget[] {
-    return items.map((it, i) => ({ ...it, x: X + (i % 2) * (HALF + 20), y: top + Math.floor(i / 2) * (h + 18), w: HALF, h }));
+    return items.map((it, i) => ({ icon: GRID_ICON[it.id], ...it, x: X + (i % 2) * (HALF + 20), y: top + Math.floor(i / 2) * (h + 18), w: HALF, h }));
   }
 
   private rows(items: Omit<Widget, 'x' | 'y' | 'w' | 'h'>[], top = 170, h = 70): Widget[] {
@@ -220,7 +227,7 @@ export class VrPages {
     const out = this.grid(
       list.slice(this.pageNo * per, this.pageNo * per + per).map((m) => {
         const best = p?.missionBest[m.id];
-        return { id: 'm-' + m.id, label: cleanText(m.title), sub: `${m.minutes} dk, zorluk ${m.difficulty}/3${best ? `, en iyi ${best.score}` : ', ' + cleanText(m.subtitle)}`, press: () => pick(m) };
+        return { id: 'm-' + m.id, icon: iconNameFor(m.icon), label: cleanText(m.title), sub: `${m.minutes} dk, zorluk ${m.difficulty}/3${best ? `, en iyi ${best.score}` : ', ' + cleanText(m.subtitle)}`, press: () => pick(m) };
       }),
       top,
       120

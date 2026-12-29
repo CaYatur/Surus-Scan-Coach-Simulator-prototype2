@@ -45,6 +45,11 @@ export const EXCESS_WINDOW = 60;
 /** Loose periodic reminder (s) — only a gentle nudge, not scored. */
 export const LOOSE_REMINDER = 90;
 
+/** Head tracking: returning to the same target within this time (s) continues one glance. */
+export const GLANCE_MERGE = 0.5;
+/** Head tracking: blips shorter than this (s) never count as unnecessary looks. */
+export const GLANCE_MIN = 0.2;
+
 export const isMirror = (k: GlanceKind) => k !== 'shoulderL' && k !== 'shoulderR';
 
 /** Share of occasions with the right check, or null when there were none. */
@@ -84,7 +89,7 @@ export class ScanTracker {
   /** Need-based scanning bookkeeping. */
   needs: NeedStats = emptyNeeds();
   /** Start times of mirror glances made while moving that no occasion has claimed yet. */
-  private loose: { start: number; needed: boolean }[] = [];
+  private loose: { start: number; needed: boolean; g?: GlanceRecord }[] = [];
   private longFlagged = false;
   private needUntil = -999;
 
@@ -102,13 +107,18 @@ export class ScanTracker {
     this.gapStart = 0;
   }
 
-  update(t: number, dt: number, reached: GlanceTarget, headYaw: number, moving: boolean) {
+  update(t: number, dt: number, reached: GlanceTarget, headYaw: number, moving: boolean, debounce = false) {
     if (reached !== 'none') {
       if (!this.current || this.current.kind !== reached) {
-              this.current = { kind: reached, start: t, end: t };
-              this.glances.push(this.current);
-              this.longFlagged = false;
-              if (moving && isMirror(reached)) this.loose.push({ start: t, needed: t <= this.needUntil });
+        // The glance itself is recorded at once, so a required check is never missed.
+        const prev = this.glances[this.glances.length - 1];
+        if (debounce && prev && prev.kind === reached && t - prev.end <= GLANCE_MERGE) this.current = prev;
+        else {
+          this.current = { kind: reached, start: t, end: t };
+          this.glances.push(this.current);
+          this.longFlagged = false;
+          if (moving && isMirror(reached)) this.loose.push({ start: t, needed: t <= this.needUntil, g: debounce ? this.current : undefined });
+        }
       }
       this.current.end = t;
       this.lastAny = t;
@@ -168,7 +178,7 @@ export class ScanTracker {
    */
   excess(t: number): boolean {
     this.loose = this.loose.filter((g) => !g.needed && t - g.start <= EXCESS_WINDOW + 10);
-    const settled = this.loose.filter((g) => t - g.start > 10);
+    const settled = this.loose.filter((g) => t - g.start > 10 && (!g.g || g.g.end - g.g.start >= GLANCE_MIN));
     if (settled.length <= EXCESS_ALLOWANCE) return false;
     this.needs.excess += settled.length - EXCESS_ALLOWANCE;
     this.loose = this.loose.filter((g) => t - g.start <= 10);

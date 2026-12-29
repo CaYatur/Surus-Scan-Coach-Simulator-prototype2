@@ -6,6 +6,7 @@ import type { RenderPipeline } from '../render/pipeline';
 import type { Action, FrameInput, Input } from '../input/input';
 import { expandPromptText, setPromptOverride } from '../input/prompts';
 import type { Hud } from '../ui/hud';
+import { icon } from '../ui/icons';
 import type { ReportActions } from '../ui/report';
 import type { ReportData, Session, SessionConfig } from '../game/session';
 import { EMPTY_PAD, GrabWheel, VrDriveMapper, VrMenuMapper, readPad, vrPrompt, type HandGrab, type PadState } from './controls';
@@ -115,11 +116,15 @@ export class VrManager {
     const b = document.createElement('button');
     b.id = 'vr-enter';
     b.type = 'button';
-    b.textContent = "VR'a gir";
-    b.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:10000;padding:12px 28px;border:1px solid #4c9be8;border-radius:10px;background:#1f4f80;color:#fff;font:600 16px system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4)';
+    b.className = 'btn primary big';
+    this.label("VR'a gir", b);
     b.onclick = () => void this.enter();
     document.body.append(b);
     this.button = b;
+  }
+
+  private label(t: string, b = this.button) {
+    if (b) b.innerHTML = `${icon('vr-headset')}<span>${t}</span>`;
   }
 
   private build() {
@@ -141,7 +146,7 @@ export class VrManager {
       const ray = r.xr.getController(i);
       const grip = r.xr.getControllerGrip(i) as THREE.Group;
       const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
-      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x8fc3f5, transparent: true, opacity: 0.8, depthTest: false, toneMapped: false }));
+      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x7fb0e6, transparent: true, opacity: 0.8, depthTest: false, toneMapped: false }));
       line.renderOrder = 1100;
       line.frustumCulled = false;
       const dot = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, toneMapped: false }));
@@ -207,8 +212,8 @@ export class VrManager {
       r.xr.enabled = false;
       void session?.end().catch(() => undefined);
       if (this.button) {
-        this.button.textContent = 'VR başlatılamadı, tekrar dene';
-        setTimeout(() => this.button && (this.button.textContent = "VR'a gir"), 4000);
+        this.label('VR başlatılamadı, tekrar dene');
+        setTimeout(() => this.label("VR'a gir"), 4000);
       }
       return;
     }
@@ -249,6 +254,8 @@ export class VrManager {
     }
     this.last = performance.now();
     r.setAnimationLoop((t, frame) => this.frame(t, frame));
+    // Canvas text does not wait for web fonts
+    void document.fonts?.load('500 30px "Plex Sans"', 'Ağşİ').then(() => this.active && this.menu.refresh(), () => undefined);
   }
 
   private leave() {

@@ -32,6 +32,8 @@ export type MonitorFrame = {
   idleSec: number;
   headYaw: number;
   reached: GlanceTarget;
+  /** Glance comes from a webcam or headset, so it may jitter. */
+  headTracked?: boolean;
   length: number;
   width: number;
   lead: { gap: number; relSpeed: number } | null;
@@ -391,7 +393,7 @@ export class DrivingMonitor {
     const moving = f.kmh > 3;
     st.distance += Math.abs(f.speed) * f.dt;
     if (moving) st.movingTime += f.dt;
-    this.scan.update(f.t, f.dt, f.reached, f.headYaw, f.kmh > 5);
+    this.scan.update(f.t, f.dt, f.reached, f.headYaw, f.kmh > 5, !!f.headTracked);
     this.recentKmh.push({ t: f.t, kmh: f.kmh, x: f.x, z: f.z });
     while (this.recentKmh.length && f.t - this.recentKmh[0].t > 12) this.recentKmh.shift();
 

@@ -93,7 +93,7 @@ function arrow(g: CanvasRenderingContext2D, a: string, x: number, y: number, s: 
   g.translate(-24, -24);
   g.strokeStyle = color;
   g.fillStyle = color;
-  g.lineWidth = 6;
+  g.lineWidth = 4.5;
   g.lineCap = 'round';
   g.lineJoin = 'round';
   const path = (pts: number[]) => {
@@ -120,7 +120,7 @@ function signal(g: CanvasRenderingContext2D, x: number, y: number, dir: number, 
   g.fill();
 }
 
-const BG = 'rgba(14,18,23,0.82)';
+const BG = 'rgba(17,19,21,0.88)';
 const KIND: Record<ToastKind, string> = { info: C.accent, good: C.good, warn: C.warn, bad: C.bad };
 
 /** Cockpit-fixed panels: speed strip, navigation and mission card, warnings. */
@@ -162,20 +162,20 @@ export class VrHud {
     const sp = s.show && c ? { kmh: Math.round(c.kmh), lim: c.limit, gear: c.gear, l: c.sigL, r: c.sigR, b: c.blink, li: c.lights, hb: c.handbrake, cr: c.cruise ?? null, off: !!c.engineOff, score: fb.score, gap: s.gap ? [fmtGap(Math.max(0, s.gap.gap)) + '/' + fmtGap(s.gap.need) + ' m', followState(s.gap.gap, s.gap.need)] as const : null } : null;
     this.redraw(0, this.speed, sp, (g) => {
       const d = sp!;
-      box(g, 0, 0, 768, 160, BG, 24);
+      box(g, 0, 0, 768, 160, BG, 10);
       signal(g, 50, 80, -1, d.l && d.b, d.l);
       signal(g, 718, 80, 1, d.r && d.b, d.r);
-      text(g, String(d.kmh), 250, 72, 92, d.kmh > d.lim + 3 ? C.bad : C.text, 700, 'right');
+      text(g, String(d.kmh), 250, 72, 92, d.kmh > d.lim + 3 ? C.bad : C.text, 600, 'right');
       text(g, 'km/sa', 250, 132, 26, C.dim, 500, 'right');
       g.beginPath(); g.arc(330, 80, 48, 0, Math.PI * 2); g.fillStyle = '#f4f4f4'; g.fill();
       g.lineWidth = 10; g.strokeStyle = '#d23b32'; g.stroke();
       text(g, String(d.lim), 330, 82, 40, '#111', 700, 'center');
-      text(g, d.gear, 410, 62, 52, C.accent, 700);
+      text(g, d.gear, 410, 62, 52, C.accent, 600);
       const tags = [d.off ? 'Motor durdu' : '', d.hb ? 'El freni' : '', d.li ? 'Far' : '', d.cr ? `Sabit ${d.cr}` : ''].filter(Boolean).join('  ');
       if (d.gap && !d.off && !d.hb) text(g, 'Takip ' + d.gap[0], 410, 126, 26, C[d.gap[1]], 600, 'left', 270);
       else text(g, tags, 410, 126, 26, d.off || d.hb ? C.bad : C.dim, 600, 'left', 270);
       if (d.score != null) {
-        text(g, String(d.score), 670, 58, 48, tone(d.score), 700, 'right');
+        text(g, String(d.score), 670, 58, 48, tone(d.score), 600, 'right');
         text(g, 'puan', 670, 96, 22, C.dim, 500, 'right');
       }
     });
@@ -193,9 +193,9 @@ export class VrHud {
       if (side!.n) {
         const nv = side!.n;
         const h = nv.l ? 230 : 150;
-        box(g, 0, y, 640, h, BG, 22);
+        box(g, 0, y, 640, h, BG, 10);
         arrow(g, nv.a, 76, y + 75, 96, C.accent);
-        text(g, nv.d, 150, y + 42, 44, C.text, 700);
+        text(g, nv.d, 150, y + 42, 44, C.text, 600);
         para(g, nv.t, 150, y + 70, 28, 470, C.text, 2);
         if (nv.l) {
           const cnt = nv.l.ok.length;
@@ -208,15 +208,15 @@ export class VrHud {
         y += h + 12;
       }
       if (side!.me) {
-        box(g, 0, y, 640, 84, BG, 22);
+        box(g, 0, y, 640, 84, BG, 10);
         text(g, side!.me.l, 28, y + 30, 28, C.text, 600);
-        text(g, String(side!.me.v), 612, y + 30, 28, tone(side!.me.v), 700, 'right');
+        text(g, String(side!.me.v), 612, y + 30, 28, tone(side!.me.v), 600, 'right');
         box(g, 28, y + 56, 584, 10, C.line, 5);
         box(g, 28, y + 56, Math.max(10, 5.84 * Math.min(100, side!.me.v)), 10, tone(side!.me.v), 5);
         y += 96;
       }
       for (const ch of side!.ch) {
-        box(g, 0, y, 640, 84, BG, 22);
+        box(g, 0, y, 640, 84, BG, 10);
         box(g, 14, y + 16, 8, 52, ch.tone === 'warn' ? C.warn : ch.tone === 'bad' ? C.bad : ch.tone === 'good' ? C.good : C.accent, 4);
         para(g, ch.text, 38, y + 8, 25, 584, C.text, 2);
         y += 94;
@@ -224,10 +224,10 @@ export class VrHud {
       if (side!.m) {
         const m = side!.m;
         const h = Math.min(720 - y, 300);
-        box(g, 0, y, 640, h, BG, 22);
+        box(g, 0, y, 640, h, BG, 10);
         text(g, m.title, 28, y + 36, 26, C.dim, 600, 'left', 420);
         text(g, m.timer, 612, y + 36, 26, C.dim, 600, 'right');
-        const used = para(g, m.objective, 28, y + 62, 32, 584, C.text, 2, 650);
+        const used = para(g, m.objective, 28, y + 62, 32, 584, C.text, 2, 600);
         const left = Math.floor((h - 74 - used) / 35);
         if (m.hint && left > 0) para(g, m.hint, 28, y + 70 + used, 26, 584, C.dim, left);
       }
@@ -235,24 +235,24 @@ export class VrHud {
 
     const tag = fb.glance ?? fb.need;
     this.redraw(3, this.tag, tag ? [tag, !!fb.glance] : null, (g) => {
-      box(g, 0, 0, 560, 56, BG, 28);
+      box(g, 0, 0, 560, 56, BG, 10);
       text(g, tag!, 280, 29, 30, fb.glance ? C.good : C.warn, 600, 'center', 520);
     });
     const al = s.stimulus || fb.alert || s.toasts.length ? { fcw: fb.alert, st: s.stimulus ? cleanText(s.stimulus) : null, t: s.toasts.map((t) => [t.text, t.kind] as const) } : null;
     this.redraw(2, this.alert, al, (g) => {
       if (al!.st) {
-        box(g, 212, 40, 600, 200, 'rgba(170,40,36,0.95)', 28);
-        text(g, al!.st, 512, 142, 110, '#fff', 800, 'center', 560);
+        box(g, 212, 40, 600, 200, 'rgba(170,40,36,0.95)', 12);
+        text(g, al!.st, 512, 142, 110, '#fff', 700, 'center', 560);
         return;
       }
       if (al!.fcw) {
-        box(g, 62, 150, 900, 130, 'rgba(170,40,36,0.95)', 24);
-        text(g, al!.fcw, 512, 216, 60, '#fff', 800, 'center', 850);
+        box(g, 62, 150, 900, 130, 'rgba(170,40,36,0.95)', 12);
+        text(g, al!.fcw, 512, 216, 60, '#fff', 700, 'center', 850);
         return;
       }
       let y = 300 - al!.t.length * 104;
       for (const [t, k] of al!.t) {
-        box(g, 40, y, 944, 94, BG, 20);
+        box(g, 40, y, 944, 94, BG, 10);
         box(g, 56, y + 18, 10, 58, KIND[k], 5);
         para(g, t, 88, y + 8, 29, 870, C.text, 2, 600);
         y += 104;

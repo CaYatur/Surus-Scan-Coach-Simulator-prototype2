@@ -32,7 +32,7 @@ import { NEED_LABEL } from '../coach/scan';
 import { hasPriority, ROLE_LABEL, RULE_INFO } from '../world/roadRules';
 import { esc } from '../ui/dom';
 import { plateText } from '../world/provinces';
-import { assistAllowed, CollisionAssist, type AssistLog, type Obstacle } from '../vehicle/assist';
+import { aebAllowed, assistAllowed, CollisionAssist, type AssistLog, type Obstacle } from '../vehicle/assist';
 import { GhostCar } from '../vehicle/ghostCar';
 import { fmtDelta, ghostKey, GhostRecorder, GhostReplay, loadGhost, saveGhost } from './ghost';
 
@@ -378,7 +378,7 @@ export class Session implements MissionHost {
   private applyAssist(d: FrameInput['drive'], dt: number): FrameInput['drive'] {
     const s = settings.get();
     const warn = assistAllowed(s.collisionWarning, this.inExperiment);
-    const brake = assistAllowed(s.autoBrake, this.inExperiment);
+    const brake = aebAllowed(s.autoBrake, this.inExperiment, this.runner?.def);
     if ((!warn && !brake) || this.dyn.gearMode !== 'D') {
       if (this.assist.level !== 'none') {
         this.assist.reset();
@@ -480,8 +480,9 @@ export class Session implements MissionHost {
       }
     }
     const s = settings.get();
-    const aeb = assistAllowed(s.autoBrake, this.inExperiment);
-    this.hud.setChip('aeb', aeb ? '🛡️ <b>Acil fren asistanı açık</b>' : null, 'good');
+    const aeb = aebAllowed(s.autoBrake, this.inExperiment, this.runner?.def);
+    const held = !aeb && assistAllowed(s.autoBrake, this.inExperiment);
+    this.hud.setChip('aeb', aeb ? '🛡️ <b>Acil fren asistanı açık</b>' : held ? '🛡️ <b>Acil fren asistanı kapalı</b><small>Bu görev kendi fren tepkinizi ölçer</small>' : null, aeb ? 'good' : '');
   }
 
   dispose() {
@@ -727,6 +728,7 @@ export class Session implements MissionHost {
       idleSec: this.input.idleSeconds(),
       headYaw: this.rig.headYaw,
       reached: glanceTarget,
+      headTracked: !!this.rig.override || (settings.get().scanMode === 'webcam' && this.head.status === 'running'),
       length: this.car.dims.length,
       width: this.car.dims.width,
       lead: lead ? { gap: lead.gap, relSpeed: lead.relSpeed } : null,
@@ -1119,6 +1121,11 @@ export class Session implements MissionHost {
 
   /** Main/side road badge with the priority situation ahead and active signed rules. */
   private updateRoadChip() {
+    if (this.quiet) {
+      // Priority and rule hints are guidance: the control condition reads the signs itself
+      this.hud.setChip('road', null);
+      return;
+    }
     const q = this.lastQ;
     const e = q.edge;
     if (!e) return; // keep the last badge through junctions

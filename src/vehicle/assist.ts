@@ -17,6 +17,11 @@ export function assistAllowed(enabled: boolean, inExperiment: boolean): boolean 
   return enabled && !inExperiment;
 }
 
+/** Automatic braking is also off in missions that measure the driver's own braking. */
+export function aebAllowed(enabled: boolean, inExperiment: boolean, mission?: { ownBraking?: boolean } | null): boolean {
+  return assistAllowed(enabled, inExperiment) && !mission?.ownBraking;
+}
+
 /** Most urgent obstacle inside the predicted driving corridor. */
 export function findThreat(ego: EgoState, obstacles: readonly Obstacle[]): Threat | null {
   const v = ego.speed;

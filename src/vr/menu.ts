@@ -1,3 +1,4 @@
+import { drawIcon } from '../ui/icons';
 import { C, CanvasPanel, box, text } from './canvas';
 
 export type Widget = {
@@ -7,6 +8,8 @@ export type Widget = {
   w: number;
   h: number;
   label: string;
+  /** Name from the shared icon set. */
+  icon?: string;
   sub?: string;
   value?: string;
   kind?: 'primary' | 'tab' | 'ghost' | 'area';
@@ -131,32 +134,43 @@ export class VrMenu {
     if (!p) return;
     const g = this.panel.g;
     this.panel.clear();
-    box(g, 2, 2, MENU_W - 4, MENU_H - 4, 'rgba(18,22,28,0.97)', 28, C.line);
-    text(g, p.title, 56, 70, 46, C.text, 650, 'left', 900);
-    if (p.subtitle) text(g, p.subtitle, 56, 122, 26, C.dim, 500, 'left', MENU_W - 112);
+    box(g, 2, 2, MENU_W - 4, MENU_H - 4, 'rgba(17,19,21,0.98)', 12, C.lineStrong);
+    const lead = p.id === 'main' ? 64 : 0;
+    if (lead) drawIcon(g, 'logo', 80, 70, 50, C.accent);
+    const right = Math.min(MENU_W - 56, ...p.widgets.filter((w) => w.y < 100).map((w) => w.x - 20));
+    text(g, p.title, 56 + lead, 70, 44, C.text, 600, 'left', right - 56 - lead);
+    if (p.subtitle) text(g, p.subtitle, 56, 122, 26, C.dim, 400, 'left', MENU_W - 112);
     p.draw?.(g);
     for (const w of p.widgets) {
       if (w.kind === 'area') continue;
       const f = w.id === this.focus;
-      const fill = w.kind === 'primary' ? (f ? '#2a67a6' : C.accentBg) : w.kind === 'tab' && w.active ? C.accentBg : f ? C.panelHi : w.kind === 'ghost' ? C.bg : C.panel;
-      box(g, w.x, w.y, w.w, w.h, fill, 14, f ? C.accent : w.kind === 'ghost' ? C.line : undefined);
+      const primary = w.kind === 'primary';
+      const on = w.kind === 'tab' && w.active;
+      const fill = primary ? (f ? C.accentHi : C.accentBg) : f ? C.panelHi : on ? C.accentSoft : w.kind === 'ghost' ? C.bg : C.panel;
+      box(g, w.x, w.y, w.w, w.h, fill, 8, primary ? (f ? '#fff' : undefined) : f || on ? C.accent : C.line);
+      if (f && !primary) {
+        g.lineWidth = 4;
+        g.stroke();
+      }
       const cy = w.y + w.h / 2;
       if (w.kind === 'tab') {
-        text(g, w.label, w.x + w.w / 2, cy, 26, w.active || f ? C.text : C.dim, 600, 'center', w.w - 20);
+        text(g, w.label, w.x + w.w / 2, cy, 26, on || f ? C.text : C.text2, 500, 'center', w.w - 20);
         continue;
       }
-      const maxW = w.value !== undefined ? w.w * 0.5 - 30 : w.w - 56;
+      const tx = w.x + (w.icon ? 88 : 28);
+      if (w.icon) drawIcon(g, w.icon, w.x + 48, cy, 36, primary ? '#fff' : C.text2);
+      const maxW = (w.value !== undefined ? w.w * 0.5 : w.w - 28) - (tx - w.x);
       if (w.sub) {
-        text(g, w.label, w.x + 28, cy - 17, 30, C.text, 600, 'left', maxW);
-        text(g, w.sub, w.x + 28, cy + 20, 23, w.kind === 'primary' ? '#c9dcf0' : C.dim, 500, 'left', maxW);
-      } else text(g, w.label, w.x + 28, cy, 29, C.text, 600, 'left', maxW);
+        text(g, w.label, tx, cy - 17, 30, C.text, 500, 'left', maxW);
+        text(g, w.sub, tx, cy + 20, 23, primary ? '#e3edf8' : C.dim, 400, 'left', maxW);
+      } else text(g, w.label, tx, cy, 29, C.text, 500, 'left', maxW);
       if (w.value !== undefined) {
-        text(g, '‹', w.x + w.w * 0.56, cy - 2, 40, C.dim, 500, 'center');
-        text(g, w.value, w.x + w.w * 0.76, cy, 27, C.accent, 600, 'center', w.w * 0.32);
-        text(g, '›', w.x + w.w * 0.96, cy - 2, 40, C.dim, 500, 'center');
+        drawIcon(g, 'chevron-left', w.x + w.w * 0.56, cy, 32, C.dim);
+        text(g, w.value, w.x + w.w * 0.76, cy, 27, C.accent, 500, 'center', w.w * 0.32);
+        drawIcon(g, 'chevron-right', w.x + w.w * 0.96, cy, 32, C.dim);
       }
     }
-    text(g, 'Tetik: seç     Çubuk: gezin     A: onayla     B: geri', MENU_W / 2, MENU_H - 32, 22, C.dim, 500, 'center');
+    text(g, 'Tetik: seç   ·   Çubuk: gezin   ·   A: onayla   ·   B: geri', MENU_W / 2, MENU_H - 32, 22, C.dim, 400, 'center');
     this.panel.commit();
   }
 }

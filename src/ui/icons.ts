@@ -171,6 +171,19 @@ function pathFor(name: string): Path2D {
   return p;
 }
 
+/** Draw a named icon centred on (x, y), without a backdrop. */
+export function drawIcon(g: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string) {
+  g.save();
+  g.translate(x - size / 2, y - size / 2);
+  g.scale(size / 24, size / 24);
+  g.strokeStyle = color;
+  g.lineWidth = 1.75;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.stroke(pathFor(name));
+  g.restore();
+}
+
 /** Draw the icon for a glyph centred on the current canvas origin. */
 export function drawGlyphIcon(g: CanvasRenderingContext2D, glyph: string, size: number, color = '#e6e8ea') {
   g.save();

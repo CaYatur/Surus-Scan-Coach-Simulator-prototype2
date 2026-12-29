@@ -331,7 +331,7 @@ input[type='range'] { accent-color: var(--accent); }
 .radar .rl { fill: var(--text-2); font: 500 12px var(--font); }
 .radar .rp { fill: rgba(127, 176, 230, 0.18); stroke: var(--accent); stroke-width: 1.75; }
 .radar .rc { stroke: var(--warn); }
-.sess-detail .card > svg.radar { max-width: 380px; }
+.sess-detail .card > svg.radar { max-width: min(100%, 420px); }
 .sess-detail > .card:first-child > h3 { font-size: 20px; margin-bottom: 4px; }
 .sess-detail > .card:first-child > p { margin: 0 0 var(--s3); }
 .sess-detail .kt-score { text-align: left; font-size: var(--fs-md); }
@@ -689,3 +689,8 @@ svg [stroke="#ab47bc"] { stroke: #b4a7c9; }
 svg [fill="#ab47bc"] { fill: #b4a7c9; }
 [style*="--c: #ab47bc"], [style*="--c:#ab47bc"] { --c: #b4a7c9 !important; }
 .sc-bar i[style*="#42a5f5"], .sc-bar i[style*="#66bb6a"], .sc-bar i[style*="#ab47bc"], .sc-bar i[style*="#ef5350"], .sc-bar i[style*="#ffa726"] { background: var(--accent) !important; }
+
+/* ——— VR entry ——— */
+#vr-enter { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 1000; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; box-shadow: var(--shadow); white-space: nowrap; }
+#vr-enter .ic { width: 22px; height: 22px; vertical-align: middle; }
+body:has(#menu-root:not(.hidden) > .main) #vr-enter { left: auto; right: 32px; bottom: 32px; transform: none; }

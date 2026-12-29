@@ -90,6 +90,8 @@ export type MissionDef = {
   skills: string[];
   /** Practice-battery scenario: no assists, no ghost, not written to the karne. */
   practice?: boolean;
+  /** Measures the driver's own braking or reaction: automatic emergency braking stays off. */
+  ownBraking?: boolean;
 };
 
 export type ObjectiveView = { title: string; status: 'pending' | 'active' | 'done' | 'failed'; detail?: string };

@@ -1,31 +1,61 @@
 import { COMPONENTS, COMPONENT_META, type Component } from '../coach/types';
 import { esc, scoreColor } from './dom';
 
+/** Split a long axis label into two balanced lines. */
+export function radarLabelLines(label: string, max = 14): string[] {
+  if (label.length <= max || !label.includes(' ')) return [label];
+  let best = -1;
+  for (let i = label.indexOf(' '); i > 0; i = label.indexOf(' ', i + 1)) {
+    if (label[i + 1] === '&') continue; // keep "&" at the end of the first line
+    if (best < 0 || Math.abs(i - label.length / 2) < Math.abs(best - label.length / 2)) best = i;
+  }
+  return best < 0 ? [label] : [label.slice(0, best), label.slice(best + 1)];
+}
+
+/** Label placement outside a vertex, so text never crosses the chart. */
+export function radarLabel(angle: number, x: number, y: number, lines: number, lh = 15) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const anchor = Math.abs(dx) < 0.2 ? 'middle' : dx > 0 ? 'start' : 'end';
+  const span = (lines - 1) * lh;
+  if (anchor !== 'middle' && dy < 0.6) return { x: x + Math.sign(dx) * 12, y: y - span / 2, anchor };
+  // Top and bottom vertices: centred above / below
+  return { x: x + dx * 10, y: dy < 0 ? y - 16 - span : y + 18, anchor: 'middle' };
+}
+
 /** 5-axis radar (SVG string). Optional second series drawn dashed (e.g. karne average). */
 export function radarSvg(values: Record<Component, number>, compare?: Record<Component, number>, size = 240): string {
   const c = size / 2;
   const r = size * 0.36;
   const n = COMPONENTS.length;
+  const ang = (i: number) => -Math.PI / 2 + (i / n) * Math.PI * 2;
   const pt = (i: number, v: number) => {
-    const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
-    return [c + Math.cos(a) * r * (v / 100), c + Math.sin(a) * r * (v / 100)];
+    const k = r * (Math.max(0, Math.min(100, v || 0)) / 100);
+    return [+(c + Math.cos(ang(i)) * k).toFixed(1), +(c + Math.sin(ang(i)) * k).toFixed(1)];
   };
   let grid = '';
   for (const lvl of [25, 50, 75, 100]) {
     grid += `<polygon points="${COMPONENTS.map((_, i) => pt(i, lvl).join(',')).join(' ')}" class="rg"/>`;
   }
   let axes = '';
+  let dots = '';
+  let labels = '';
+  const lh = 15;
   COMPONENTS.forEach((k, i) => {
     const [x, y] = pt(i, 100);
     axes += `<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" class="ra"/>`;
-    const [lx, ly] = pt(i, 128);
-    axes += `<text x="${lx}" y="${ly}" class="rl" text-anchor="middle" dominant-baseline="middle">${esc(COMPONENT_META[k].title)}</text>`;
+    const lines = radarLabelLines(COMPONENT_META[k].title);
+    const L = radarLabel(ang(i), x, y, lines.length, lh);
+    labels += `<text x="${L.x.toFixed(1)}" y="${L.y.toFixed(1)}" class="rl" text-anchor="${L.anchor}" dominant-baseline="middle">${lines.map((l, j) => `<tspan x="${L.x.toFixed(1)}" dy="${j ? lh : 0}">${esc(l)}</tspan>`).join('')}</text>`;
     const [vx, vy] = pt(i, values[k]);
-    axes += `<circle cx="${vx}" cy="${vy}" r="3.5" fill="${scoreColor(values[k])}"/>`;
+    dots += `<circle cx="${vx}" cy="${vy}" r="3.5" fill="${scoreColor(values[k])}"/>`;
   });
   const poly = COMPONENTS.map((k, i) => pt(i, values[k]).join(',')).join(' ');
   const cmp = compare ? `<polygon points="${COMPONENTS.map((k, i) => pt(i, compare[k]).join(',')).join(' ')}" class="rc"/>` : '';
-  return `<svg class="radar" viewBox="-40 -6 ${size + 80} ${size + 12}" width="${size + 80}" height="${size + 12}">${grid}${axes}${cmp}<polygon points="${poly}" class="rp"/></svg>`;
+  const half = Math.ceil(r + 118);
+  const top = Math.floor(c - r - 30);
+  const h = Math.ceil(r + r * 0.81 + 30 + 48);
+  return `<svg class="radar" viewBox="${c - half} ${top} ${half * 2} ${h}" width="${half * 2}" height="${h}">${grid}${axes}${cmp}<polygon points="${poly}" class="rp"/>${dots}${labels}</svg>`;
 }
 
 /** Simple line chart; series share the x domain. */
