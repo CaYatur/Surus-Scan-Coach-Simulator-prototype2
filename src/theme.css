@@ -689,3 +689,9 @@ svg [stroke="#ab47bc"] { stroke: #b4a7c9; }
 svg [fill="#ab47bc"] { fill: #b4a7c9; }
 [style*="--c: #ab47bc"], [style*="--c:#ab47bc"] { --c: #b4a7c9 !important; }
 .sc-bar i[style*="#42a5f5"], .sc-bar i[style*="#66bb6a"], .sc-bar i[style*="#ab47bc"], .sc-bar i[style*="#ef5350"], .sc-bar i[style*="#ffa726"] { background: var(--accent) !important; }
+
+/* ——— VR settings ——— */
+.vr-entry { gap: var(--s4); }
+.vr-entry .btn { flex: none; white-space: nowrap; }
+.vr-entry .btn:disabled { opacity: 0.45; cursor: not-allowed; background: var(--surface-3); border-color: var(--line-strong); }
+.vr-note { margin: var(--s3) 0 var(--s4); }

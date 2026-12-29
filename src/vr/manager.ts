@@ -6,7 +6,7 @@ import type { RenderPipeline } from '../render/pipeline';
 import type { Action, FrameInput, Input } from '../input/input';
 import { expandPromptText, setPromptOverride } from '../input/prompts';
 import type { Hud } from '../ui/hud';
-import { currentVrDevice, vrDeviceAllowed } from './device';
+import { vrSupported, GamepadWatch, GazeDwell, findGamepad, gamepadPrompt, gamepadToVr, type StdPad } from './device';
 import type { ReportActions } from '../ui/report';
 import type { ReportData, Session, SessionConfig } from '../game/session';
 import { EMPTY_PAD, GrabWheel, VrDriveMapper, VrMenuMapper, readPad, vrPrompt, type HandGrab, type PadState } from './controls';
@@ -93,16 +93,42 @@ export class VrManager {
   private tmp = new THREE.Vector3();
   private tmpQ = new THREE.Quaternion();
   private tmpM = new THREE.Matrix4();
+  /** True while no XR controllers are present (phone viewers). */
+  fallback = false;
+  private gamepad: StdPad | null = null;
+  private watch = new GamepadWatch();
+  private dwell = new GazeDwell();
+  private dwellPage = '';
+  private padNav = false;
+  private padLook = new THREE.Vector3();
+  private tapped = false;
+  private tapAt = 0;
+  private notice = '';
+  private noticeUntil = 0;
+  private reticle!: THREE.Mesh;
+  private ring!: THREE.Mesh;
+  private onPadEvent = () => {
+    if (this.active) this.pollGamepad();
+  };
+  private onTap = () => {
+    const now = performance.now();
+    if (now - this.tapAt < 250) return;
+    this.tapAt = now;
+    this.tapped = true;
+  };
+  private onKey = (e: KeyboardEvent) => {
+    if (this.fallback && this.menu.open && (e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) this.onTap();
+  };
 
   constructor(private host: VrHost) {
     const xr = navigator.xr;
-    if (!xr?.isSessionSupported || !vrDeviceAllowed(currentVrDevice())) return;
+    if (!xr?.isSessionSupported) return;
     const check = () =>
-      xr.isSessionSupported('immersive-vr').then((ok) => {
+      vrSupported(xr).then((ok) => {
         if (ok === this.available) return;
         this.available = ok;
         this.host.vrAvailabilityChanged();
-      }, () => undefined);
+      });
     void check();
     xr.addEventListener?.('devicechange', check);
   }
@@ -146,7 +172,14 @@ export class VrManager {
       ray.addEventListener('disconnected', () => (hand.src = null));
       this.hands.push(hand);
     }
+    this.reticle = new THREE.Mesh(new THREE.CircleGeometry(0.008, 16), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, toneMapped: false }));
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.018, 0.026, 32), new THREE.MeshBasicMaterial({ color: 0x7fb0e6, depthTest: false, transparent: true, toneMapped: false }));
+    this.reticle.renderOrder = 1101;
+    this.ring.renderOrder = 1102;
+    this.reticle.visible = this.ring.visible = false;
+    this.rig.add(this.reticle, this.ring);
     this.pages = new VrPages({
+      fallback: () => this.fallback,
       menu: this.menu,
       vr: this.vr,
       session: () => this.bound,
@@ -216,7 +249,24 @@ export class VrManager {
     this.tap = new HudTap(this.host.hud);
     this.host.pipeline.override = (scene) => this.render(scene);
     this.host.input.external = (f, dt) => this.mergeInput(f, dt);
-    setPromptOverride((a) => vrPrompt(a, this.vr.steerMode, settings.get().transmission === 'manual'));
+    setPromptOverride((a) => {
+      const manual = settings.get().transmission === 'manual';
+      return this.fallback ? gamepadPrompt(a, manual) : vrPrompt(a, this.vr.steerMode, manual);
+    });
+    this.fallback = false;
+    this.padNav = false;
+    this.tapped = false;
+    this.tapAt = performance.now();
+    this.notice = '';
+    this.dwellPage = '';
+    this.gamepad = this.readGamepad();
+    this.watch.reset(this.gamepad);
+    session.addEventListener('select', (e) => {
+      if (this.fallback && (e as XRInputSourceEvent).inputSource?.gamepad?.mapping !== 'xr-standard') this.onTap();
+    });
+    window.addEventListener('gamepadconnected', this.onPadEvent);
+    window.addEventListener('gamepaddisconnected', this.onPadEvent);
+    window.addEventListener('keydown', this.onKey);
     r.shadowMap.enabled = false;
     this.host.vrApplyQuality(this.perf.quality);
     this.rig.position.set(0, 0, 0);
@@ -254,6 +304,11 @@ export class VrManager {
     this.tap = null;
     this.host.pipeline.override = null;
     this.host.input.external = null;
+    this.host.input.ignoreGamepad = false;
+    window.removeEventListener('gamepadconnected', this.onPadEvent);
+    window.removeEventListener('gamepaddisconnected', this.onPadEvent);
+    window.removeEventListener('keydown', this.onKey);
+    this.fallback = false;
     setPromptOverride(null);
     this.host.vrEnded();
   }
@@ -313,6 +368,13 @@ export class VrManager {
     this.pages.main();
   }
 
+  /** Change VR settings from outside the headset. */
+  update(patch: Partial<VrSettings>) {
+    Object.assign(this.vr, patch);
+    if (this.active) this.applySettings();
+    else saveVrSettings(this.vr);
+  }
+
   private applySettings() {
     saveVrSettings(this.vr);
     const next = vrPerfProfile(this.vr.perf);
@@ -327,9 +389,13 @@ export class VrManager {
     if (this.bound) this.tune(this.bound);
   }
 
+  private get grab() {
+    return this.vr.steerMode === 'grab' && !this.fallback;
+  }
+
   private tune(s: Session) {
     const c = s.car.cockpit;
-    const grab = this.vr.steerMode === 'grab';
+    const grab = this.grab;
     c.setHandsVisible(!grab);
     c.drawInterval = this.perf.cockpitDrawMs;
     if (!grab) c.directWheel = null;
@@ -399,6 +465,31 @@ export class VrManager {
     return this.hands.find((h) => h.src?.handedness === side && h.src.gamepad && !h.src.hand) ?? null;
   }
 
+  private readGamepad(): StdPad | null {
+    return findGamepad(navigator.getGamepads?.() as unknown as (StdPad | null)[]);
+  }
+
+  private say(text: string) {
+    this.notice = text;
+    this.noticeUntil = performance.now() + 3000;
+    if (this.bound && !this.menu.open) this.tap?.push(text, 'info', 3000);
+  }
+
+  /** Polled every frame and on hot-plug events. */
+  private pollGamepad() {
+    this.gamepad = this.readGamepad();
+    const change = this.watch.update(this.gamepad);
+    if (!change || !this.fallback) return;
+    this.padNav = false;
+    if (change === 'connected') this.say('Oyun kumandası bağlandı');
+    else {
+      this.say('Oyun kumandasının bağlantısı kesildi');
+      if (this.bound && !this.bound.paused && !this.bound.ended) this.pause();
+    }
+    this.pads = gamepadToVr(this.gamepad, this.menu.open);
+    this.syncInput();
+  }
+
   private frame(t: number, frame?: XRFrame) {
     if (!this.active) return;
     const dt = Math.max(0, Math.min(0.1, (t - this.last) / 1000));
@@ -412,8 +503,23 @@ export class VrManager {
       this.headQ.set(o.x, o.y, o.z, o.w);
       if (this.needCenter) this.recenter();
     }
-    this.pads = [readPad(this.hand('left')?.src?.gamepad), readPad(this.hand('right')?.src?.gamepad)];
+    const hl = this.hand('left');
+    const hr = this.hand('right');
+    const fallback = !hl && !hr;
+    if (fallback !== this.fallback) {
+      this.fallback = fallback;
+      this.host.input.ignoreGamepad = fallback && !settings.get().useWheelMapping;
+      if (this.bound) this.tune(this.bound);
+    }
+    this.pollGamepad();
+    this.readPads();
     const [l, r] = this.pads;
+    if (this.notice && performance.now() > this.noticeUntil) this.notice = '';
+    if (fallback && this.tapped && !this.menu.open && this.bound && !this.bound.ended && !this.gamepad) {
+      this.tapped = false;
+      this.say('Sürmek için Bluetooth oyun kumandası bağlayın');
+      this.pause();
+    }
 
     const s = this.host.session;
     if (s !== this.bound) {
@@ -434,7 +540,9 @@ export class VrManager {
     if (this.menu.open) this.updateMenu(dt, l, r);
     if (this.menu.open !== this.menuWasOpen) this.syncInput();
 
-    const grab = this.vr.steerMode === 'grab';
+    this.tapped = false;
+    if (!this.menu.open) this.reticle.visible = this.ring.visible = false;
+    const grab = this.grab;
     for (const h of this.hands) h.model.visible = grab && !!this.bound && !this.menu.open;
     this.hud.group.visible = !!this.bound && !this.menu.open;
 
@@ -445,7 +553,14 @@ export class VrManager {
     }
   }
 
+  private readPads() {
+    if (!this.fallback) this.pads = [readPad(this.hand('left')?.src?.gamepad), readPad(this.hand('right')?.src?.gamepad)];
+    else if (this.menu.open || this.host.input.ignoreGamepad) this.pads = gamepadToVr(this.gamepad, this.menu.open);
+    else this.pads = [EMPTY_PAD, EMPTY_PAD];
+  }
+
   private syncInput() {
+    if (this.fallback) this.readPads();
     this.menuWasOpen = this.menu.open;
     this.drive.sync(this.pads[0], this.pads[1]);
     this.nav.sync(this.pads[0], this.pads[1]);
@@ -458,9 +573,74 @@ export class VrManager {
     this.head?.reset();
   }
 
-  private updateMenu(dt: number, l: PadState, r: PadState) {
+  private updateGazeMenu(dt: number, l: PadState, r: PadState) {
+    const mesh = this.menu.panel.mesh;
+    const look = this.vr.gaze ? 'Bakarak veya dokunarak seç' : 'Dokunarak seç';
+    this.menu.setFooter(this.gamepad ? `Kumanda: gezin   ·   A: onayla   ·   B: geri   ·   ${look}` : `${look}   ·   Sürmek için oyun kumandası bağlayın`, this.notice);
+    for (const h of this.hands) h.line.visible = h.dot.visible = false;
     const n = this.nav.update(dt, l, r);
+    this.raycaster.ray.origin.copy(this.headPos).applyMatrix4(this.offset.matrixWorld);
+    this.raycaster.ray.direction.set(0, 0, -1).applyQuaternion(this.headQ).transformDirection(this.offset.matrixWorld);
+    const hit = this.raycaster.intersectObject(mesh, false)[0];
+    const x = hit?.uv ? hit.uv.x * MENU_W : -1;
+    const y = hit?.uv ? (1 - hit.uv.y) * MENU_H : -1;
+    const w = this.menu.target(x, y);
+    const id = w?.id ?? null;
+    const page = this.menu.page?.id ?? '';
+    if (page !== this.dwellPage) {
+      this.dwellPage = page;
+      // A short grace so a new page is not clicked through by accident
+      this.dwell.update(0, id);
+      this.dwell.t = -0.5;
+    }
+    const dir = this.raycaster.ray.direction;
+    // Gamepad navigation keeps priority until the head turns clearly away
+    if (n.move || n.adjust || n.select || n.back) {
+      this.padNav = true;
+      this.padLook.copy(dir);
+    } else if (this.padNav && this.padLook.dot(dir) < 0.96) this.padNav = false;
+    if (this.tapped) {
+      this.tapped = false;
+      this.padNav = false;
+      if (id && this.menu.click(x, y)) {
+        this.dwell.hold(id);
+        return;
+      }
+    }
+    if (n.select) {
+      this.menu.select();
+      this.dwell.hold(id);
+      return;
+    }
+    if (n.back) {
+      this.menu.back();
+      this.dwell.hold(id);
+      return;
+    }
+    if (n.move) this.menu.move(n.move);
+    if (n.adjust) this.menu.adjust(n.adjust);
+    const gazeOn = this.vr.gaze && !this.padNav && w?.kind !== 'area';
+    if (id && !this.padNav) this.menu.hover(x, y, null);
+    if (this.dwell.update(dt, id, gazeOn)) {
+      this.menu.click(x, y);
+      return;
+    }
+    this.reticle.visible = !!hit;
+    const pr = this.dwell.progress;
+    this.ring.visible = !!hit && pr > 0.1;
+    if (hit) {
+      this.reticle.position.copy(this.rig.worldToLocal(hit.point));
+      this.ring.position.copy(this.reticle.position);
+      this.ring.geometry.setDrawRange(0, Math.floor(pr * 32) * 6);
+    }
+  }
+
+  private updateMenu(dt: number, l: PadState, r: PadState) {
     this.rig.updateMatrixWorld(true);
+    if (this.fallback) return this.updateGazeMenu(dt, l, r);
+    this.reticle.visible = this.ring.visible = false;
+    this.menu.setFooter('Tetik: seç   ·   Çubuk: gezin   ·   A: onayla   ·   B: geri', '');
+    const n = this.nav.update(dt, l, r);
     const mesh = this.menu.panel.mesh;
     let clicked = false;
     (['left', 'right'] as const).forEach((side, i) => {
@@ -502,7 +682,7 @@ export class VrManager {
     }
     const [l, r] = this.pads;
     let wheelSteer = 0;
-    if (this.vr.steerMode === 'grab') {
+    if (this.grab) {
       this.rig.updateMatrixWorld(true);
       this.tmpM.copy(s.car.cockpit.wheel.matrixWorld).invert();
       const g = (side: 'left' | 'right', p: PadState, i: number): HandGrab => {
@@ -519,7 +699,7 @@ export class VrManager {
       });
       s.car.cockpit.directWheel = this.wheel.angle;
     }
-    const d = this.drive.update(dt, l, r, { steerMode: this.vr.steerMode, transmission: settings.get().transmission, gearMode: s.dyn.gearMode, speed: s.dyn.speed, wheelSteer });
+    const d = this.drive.update(dt, l, r, { steerMode: this.grab ? 'grab' : 'stick', transmission: settings.get().transmission, gearMode: s.dyn.gearMode, speed: s.dyn.speed, wheelSteer });
     f.drive.throttle = Math.max(f.drive.throttle, d.throttle);
     f.drive.brake = Math.max(f.drive.brake, d.brake);
     f.drive.handbrake = Math.max(f.drive.handbrake, d.handbrake);
@@ -528,6 +708,7 @@ export class VrManager {
     f.horn = f.horn || d.horn;
     f.actions.delete('camera');
     f.actions.delete('recenter');
+    if (f.actions.delete('pause')) this.pause();
     for (const a of [...d.actions, ...this.queued]) {
       if (a === 'pause') this.pause();
       else f.actions.add(a);
@@ -628,6 +809,14 @@ export class VrManager {
 
   private pulse(p: Pulse, only?: Hand) {
     if (!this.vr.haptics) return;
+    if (this.fallback) {
+      try {
+        void (this.gamepad as Gamepad | null)?.vibrationActuator?.playEffect?.('dual-rumble', { duration: p.ms, strongMagnitude: p.intensity, weakMagnitude: p.intensity })?.catch?.(() => undefined);
+      } catch {
+        /* haptics are optional */
+      }
+      return;
+    }
     for (const h of only ? [only] : this.hands) {
       const g = h.src?.gamepad as HapticPad | undefined;
       if (!g) continue;

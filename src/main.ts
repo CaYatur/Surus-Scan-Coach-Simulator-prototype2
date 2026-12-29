@@ -22,6 +22,7 @@ import { exportExperimentSession, telemetryCsv } from './ui/sessionExport';
 import { TIME_LABEL, WEATHER_LABEL } from './world/environment';
 import { abortDrive, finishDrive, practiceActive } from './psych/ui';
 import { VrManager, type VrHost } from './vr/manager';
+import type { VrSettings } from './vr/settings';
 
 type Mode = 'menu' | 'loading' | 'driving';
 
@@ -119,6 +120,14 @@ class App implements AppApi, HostSource, VrHost {
 
   vrAvailable() {
     return !!this.vr?.available && !this.vr.active;
+  }
+
+  vrSettings() {
+    return this.vr!.vr;
+  }
+
+  setVr(patch: Partial<VrSettings>) {
+    this.vr?.update(patch);
   }
 
   enterVr() {

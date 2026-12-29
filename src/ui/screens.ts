@@ -1,4 +1,6 @@
 import { icon } from './icons';
+import { VR_OPTIONS, type VrSettings } from '../vr/settings';
+import { VR_PHONE_NOTE, VR_UNSUPPORTED, currentVrDevice, isPhoneViewer } from '../vr/device';
 import { el, esc, fmtDate, scoreColor, download } from './dom';
 import { lineChart, radarSvg, stars } from './charts';
 import { bindSessionAnalysis, sessionAnalysisHtml } from './sessionDetailView';
@@ -60,6 +62,8 @@ export interface AppApi {
   isPhone: boolean;
   vrAvailable(): boolean;
   enterVr(): Promise<boolean>;
+  vrSettings(): VrSettings;
+  setVr(patch: Partial<VrSettings>): void;
 }
 
 type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles' | 'signs' | 'province' | 'psych';
@@ -650,8 +654,7 @@ export class Screens {
       ['deney', 'Deney'],
       ['veri', 'Veri'],
     ];
-    if (this.app.vrAvailable()) tabs.splice(1, 0, ['vr', 'VR']);
-    else if (this.settingsTab === 'vr') this.settingsTab = 'grafik';
+    tabs.splice(1, 0, ['vr', 'VR']);
     const bar = el('div', { class: 'seg tabs-big' });
     const body = el('div', { class: 'card settings-body' });
     const draw = () => {
@@ -681,8 +684,31 @@ export class Screens {
       case 'deney':
         return this.experimentSettings(redraw);
       case 'vr': {
-        const b = this.vrButton();
-        return [el('div', { class: 'toggle-row' }, [el('div', {}, [el('b', { text: 'VR modu' }), el('small', { text: 'Gözlük ve kumandalarla sürün. Konfor, kontrol ve performans ayarları VR menüsündedir.' })]), b])];
+        const phone = isPhoneViewer(currentVrDevice());
+        const b = this.vrButton() ?? el('button', { class: 'btn', text: "VR'a gir", disabled: true, 'data-vr-off': true });
+        const desc = this.app.vrAvailable() ? (phone ? 'Telefonu VR gözlüğüne takmadan önce kumandanızı hazırlayın.' : 'Gözlük ve kumandalarla kokpitten sürün.') : VR_UNSUPPORTED;
+        const v = this.app.vrSettings();
+        const rows = VR_OPTIONS.map((o) => {
+          const opts = o.options as [VrSettings[keyof VrSettings], string][];
+          const cur = v[o.key];
+          const near = typeof cur === 'number' ? opts.reduce((a, c) => (Math.abs((c[0] as number) - cur) < Math.abs((a[0] as number) - cur) ? c : a))[0] : cur;
+          const seg = el('div', { class: 'seg', 'data-vr-opt': o.key });
+          for (const [val, t] of opts) {
+            const btn = el('button', { class: val === near ? 'active' : '', text: t });
+            btn.onclick = () => {
+              this.app.setVr({ [o.key]: val } as Partial<VrSettings>);
+              seg.querySelector('.active')?.classList.remove('active');
+              btn.classList.add('active');
+            };
+            seg.append(btn);
+          }
+          return el('div', { class: 'field' }, [el('label', { text: o.label }), seg, o.desc ? el('small', { class: 'muted', text: o.desc }) : null]);
+        });
+        return [
+          el('div', { class: 'toggle-row vr-entry' }, [el('div', {}, [el('b', { text: 'VR modu' }), el('small', { text: desc })]), b]),
+          el('p', { class: 'muted small vr-note', text: VR_PHONE_NOTE }),
+          ...rows,
+        ];
       }
       case 'grafik': {
         const seg = el('div', { class: 'seg quality' });
