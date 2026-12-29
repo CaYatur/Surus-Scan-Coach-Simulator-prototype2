@@ -65,6 +65,7 @@ export class WorldBundle {
   }
 
   reset() {
+    this.signals.clearOverrides();
     this.traffic.clear();
     this.peds.clear();
     this.nav.clear();

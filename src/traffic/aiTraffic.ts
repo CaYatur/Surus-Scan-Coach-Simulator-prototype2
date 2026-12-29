@@ -316,6 +316,24 @@ export class AITraffic {
     return car;
   }
 
+  /** Scripted cut-in: move straight into a neighbouring lane without the usual safety check. */
+  forceLaneChange(c: AICar, target: Lane) {
+    if (!c.lane || c.lane === target || c.lane.edge !== target.edge) return;
+    c.lcTarget = null;
+    c.latOff = (target.index - c.lane.index) * target.width;
+    c.lcSignal = target.index > c.lane.index ? 'left' : 'right';
+    c.lane = target;
+    c.path = target.path;
+    c.next = target.outs.find((o) => o.turn === 'S') ?? this.chooseNext(target);
+    c.lcCooldown = 60;
+  }
+
+  remove(c: AICar) {
+    const i = this.cars.indexOf(c);
+    if (i >= 0) this.cars.splice(i, 1);
+    this.trailerColors.delete(c.id);
+  }
+
   /** Put a car in the player's lane ahead (used by missions / surprise events). */
   spawnAhead(player: PlayerInfo, dist: number, speedFactor = 0.7, type?: CarType): AICar | null {
     const near = this.net.nearestLane(player.x, player.z, player.heading, 8);

@@ -303,6 +303,8 @@ export class Session implements MissionHost {
     this.runner = null;
     this.segment = 'free';
     this.onSegment?.();
+    this.practice = !!def?.practice;
+    if (this.practice) this.bundle.traffic.emergencyEvery = 0;
     this.assist.reset();
     this.assistLog = [];
     this.assistUsed = false;
@@ -366,9 +368,11 @@ export class Session implements MissionHost {
 
   // ——————————————————————————— assists ———————————————————————————
 
+  /** Experiment sessions and practice scenarios run without assists. */
   private get inExperiment() {
-    return !!this.exp.participant || experiment.active;
+    return !!this.exp.participant || experiment.active || this.practice;
   }
+  private practice = false;
 
   private applyAssist(d: FrameInput['drive'], dt: number): FrameInput['drive'] {
     const s = settings.get();
@@ -552,7 +556,7 @@ export class Session implements MissionHost {
       this.hud.toast('Kafa takibi merkezlendi');
     }
     if (a.has('map')) this.ui.openBigMap();
-    if (a.has('missions')) this.ui.openMissionBoard();
+    if (a.has('missions') && !this.practice) this.ui.openMissionBoard();
     if (a.has('help')) this.ui.openHelp();
     if (a.has('reset')) this.resetCar();
     if (s.transmission === 'manual') {
@@ -575,7 +579,7 @@ export class Session implements MissionHost {
       if (a.has('gearN')) this.dyn.select('N');
       if (a.has('gearP')) this.dyn.select('P');
     }
-    if (a.has('cruise')) {
+    if (a.has('cruise') && !this.practice) {
       if (this.cruise.on) {
         this.cruise.on = false;
         this.hud.toast('Hız sabitleyici kapalı');
@@ -1121,7 +1125,7 @@ export class Session implements MissionHost {
     const rem = q.travelDir === 1 ? e.length - q.along : q.along;
     const arm = this.net.armOf(n, e);
     const lines: string[] = [];
-    let tone = e.role === 'anayol' ? 'main' : '';
+    let tone = e.role === 'anayol' ? 'prio' : '';
     if (arm && n.priority && rem < 90) {
       if (hasPriority(n, arm)) lines.push('Kavşakta geçiş hakkı sizde');
       else {
@@ -1178,7 +1182,7 @@ export class Session implements MissionHost {
     let sessionId: string | null = null;
     const durationSec = this.elapsed - this.segStart;
     // Experiment sessions stay anonymous: nothing is written to a named profile's karne
-    if (profile && durationSec > 25 && !this.exp.participant) {
+    if (profile && durationSec > 25 && !this.exp.participant && !this.practice) {
       const man = st.turns.total + st.laneChanges.total;
       const summary: SessionSummary = {
         id: Math.random().toString(36).slice(2),

@@ -5,7 +5,7 @@ import { LAYER_DETAIL } from './cockpit';
 /** Translucent replay car. Drawn on the detail layer so it never shows up in the mirrors. */
 export class GhostCar {
   readonly root = new THREE.Group();
-  private body = new THREE.MeshBasicMaterial({ color: 0x6fd3ff, transparent: true, opacity: 0.38, depthWrite: false });
+  private body = new THREE.MeshBasicMaterial({ color: 0x7fe0ff, toneMapped: false, transparent: true, opacity: 0.38, depthWrite: false });
   private dark = new THREE.MeshBasicMaterial({ color: 0x1c6fa8, transparent: true, opacity: 0.38, depthWrite: false });
   private depth = new THREE.MeshBasicMaterial({ colorWrite: false });
 
@@ -31,7 +31,7 @@ export class GhostCar {
     // fade out when overlapping the player's car
     const a = Math.max(0, Math.min(1, (distToPlayer - 2.5) / 4));
     this.root.visible = a > 0.02;
-    this.body.opacity = this.dark.opacity = 0.4 * a;
+    this.body.opacity = this.dark.opacity = 0.55 * a;
   }
 
   dispose() {

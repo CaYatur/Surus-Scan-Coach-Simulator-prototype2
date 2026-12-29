@@ -85,7 +85,8 @@ export class Hud {
     // ——— mission panel ———
     this.mission = el('div', { class: 'mission panel' });
     this.meterEl = el('div', { class: 'meter hidden' });
-    this.root.append(el('div', { class: 'hud-tl' }, [this.mission, this.meterEl]));
+    this.chips = el('div', { class: 'hud-chips' });
+    this.root.append(el('div', { class: 'hud-tl' }, [this.mission, this.meterEl, this.chips]));
 
     // ——— live scores + stats ———
     this.scores = el('div', { class: 'scores panel hidden' });
@@ -114,8 +115,7 @@ export class Hud {
     this.scan.append(this.scanText);
     this.minimap = el('canvas', { class: 'minimap', width: 240, height: 240 });
     this.root.append(el('div', { class: 'hud-bl' }, [this.scan]));
-    this.chips = el('div', { class: 'hud-chips' });
-    this.root.append(el('div', { class: 'hud-br' }, [this.chips, this.minimap]));
+    this.root.append(el('div', { class: 'hud-br' }, [this.minimap]));
 
     // ——— centre overlays ———
     this.toasts = el('div', { class: 'toasts' });
@@ -183,7 +183,7 @@ export class Hud {
     this.headway.innerHTML = `<span>Takip</span><b>${fmtGap(Math.max(0, gap))} m</b><small>gerekli ${fmtGap(need)} m</small><div class="hw-bar"><i style="width:${Math.max(0, Math.min(100, (gap / span) * 100))}%"></i><em style="left:${(need / span) * 100}%"></em></div>`;
   }
 
-  /** Small info chip above the minimap (road role, ghost delta, assists). null hides it. */
+  /** Small info chip below the mission panel (road role, ghost delta, assists). null hides it. */
   setChip(id: string, html: string | null, tone = '') {
     let c = this.chipEls.get(id);
     if (html == null) {

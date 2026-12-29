@@ -88,6 +88,8 @@ export type MissionDef = {
   steps(h: MissionHost): Step[];
   constraints?(h: MissionHost): Constraint[];
   skills: string[];
+  /** Practice-battery scenario: no assists, no ghost, not written to the karne. */
+  practice?: boolean;
 };
 
 export type ObjectiveView = { title: string; status: 'pending' | 'active' | 'done' | 'failed'; detail?: string };

@@ -11,7 +11,7 @@ function tintGround(tex: THREE.Texture, color: string, mix: number) {
   g.fillStyle = color;
   g.fillRect(0, 0, c.width, c.height);
   g.globalCompositeOperation = 'source-over';
-  g.globalAlpha = mix * 0.45;
+  g.globalAlpha = mix * 0.6;
   g.fillRect(0, 0, c.width, c.height);
   g.restore();
   tex.needsUpdate = true;
@@ -226,7 +226,7 @@ export class CityWorld {
     };
     const th = this.map.locale?.theme;
     if (th) {
-      tintGround(grass, th.ground, th.groundMix * 0.7);
+      tintGround(grass, th.ground, th.groundMix);
       byKey.field.color.set(th.field);
       for (const k of ['apartment', 'house', 'modern', 'school', 'stone'] as const) byKey[k].color.set(th.facade);
       byKey.tileRoof.color.set(th.roof);
@@ -403,13 +403,7 @@ export class CityWorld {
       const [mr, mg, mb] = th?.mountain ?? [0.36, 0.45, 0.36];
       b.setColor(new THREE.Color(mr * shade, mg * shade, mb * shade));
       const top = 12 + rng() * 30;
-      if (th?.snow) {
-        const k = 0.68;
-        const mid = w + (top - w) * k;
-        b.cylinder(x, z, -5, h * k, w, mid, 7, false);
-        b.setColor(new THREE.Color(0.92 * shade, 0.94 * shade, 0.97 * shade));
-        b.cylinder(x, z, h * k, h, mid, top, 7, true);
-      } else b.cylinder(x, z, -5, h, w, top, 7, true);
+      b.cylinder(x, z, -5, h, w, top, 7, true);
     }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true, fog: true });
     const mesh = b.toMesh(mat, { receive: false });

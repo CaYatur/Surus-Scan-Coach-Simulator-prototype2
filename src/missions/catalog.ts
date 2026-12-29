@@ -2,6 +2,7 @@ import { angleDiff, mulberry32 } from '../core/math';
 
 import type { Connector, Lane, RoadNetwork } from '../world/roadNetwork';
 import { hasPriority } from '../world/roadRules';
+import { practiceMissions } from './practice';
 import type { Constraint, MissionDef, MissionHost, Step, StepCtx } from './mission';
 
 // ———————————————————————————— step library ————————————————————————————
@@ -889,6 +890,8 @@ export const MISSIONS: MissionDef[] = [
   },
 ];
 
+export const PRACTICE_MISSIONS = practiceMissions((k, t) => reactionTest(k, t));
+
 export function missionById(id: string): MissionDef | undefined {
-  return MISSIONS.find((m) => m.id === id);
+  return MISSIONS.find((m) => m.id === id) ?? PRACTICE_MISSIONS.find((m) => m.id === id);
 }

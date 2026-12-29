@@ -94,6 +94,7 @@ export type MonitorStats = {
   laneKeepN: number;
   zones: Record<string, ZoneStat>;
   emergency: { total: number; yielded: number };
+  honks: number;
   priority: { total: number; yielded: number; failed: number };
   signRules: { seen: number; violations: number };
   follow: FollowStats;
@@ -150,6 +151,7 @@ export function emptyStats(): MonitorStats {
     laneKeepN: 0,
     zones: {},
     emergency: { total: 0, yielded: 0 },
+    honks: 0,
     priority: { total: 0, yielded: 0, failed: 0 },
     signRules: { seen: 0, violations: 0 },
     follow: emptyFollow(),
@@ -268,6 +270,7 @@ export class DrivingMonitor {
   private parkT = 0;
   private overtakeRel = new Map<number, number>();
   /** Signed rules in force where the car is (HUD). */
+  private hornHeld = false;
   activeRules: RoadRule[] = [];
   /** Turn restriction at the junction ahead (HUD). */
   turnAhead: string | null = null;
@@ -292,6 +295,7 @@ export class DrivingMonitor {
     this.needNode = null;
     this.startT = -1;
     this.seenRules.clear();
+    this.hornHeld = false;
     this.parkT = 0;
     this.overtakeRel.clear();
     this.activeRules = [];
@@ -405,6 +409,8 @@ export class DrivingMonitor {
     this.trackPedestrians(f);
     this.trackNeeds(f);
     this.trackSignRules(f);
+    if (f.horn && !this.hornHeld) this.stats.honks++;
+    this.hornHeld = f.horn;
     this.trackAttention(f);
     this.trackReaction(f);
     this.lastQ = f.q;

@@ -3372,16 +3372,10 @@ body.companion-on #app {
 }
 
 /* ——— HUD chips ——— */
-.hud-br {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-}
 .hud-chips {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 6px;
   max-width: 280px;
 }
@@ -3389,14 +3383,13 @@ body.companion-on #app {
   padding: 6px 12px;
   font-size: 13px;
   border-radius: 10px;
-  text-align: right;
 }
 .hud-chip small {
   display: block;
   color: var(--muted);
   font-size: 12px;
 }
-.hud-chip.main {
+.hud-chip.prio {
   border-color: #e6c35c;
 }
 .hud-chip.good b {
@@ -3410,6 +3403,7 @@ body.companion-on #app {
 }
 .headway small {
   color: var(--muted);
+  font-size: 12px;
 }
 
 /* ——— Sign quiz ——— */
@@ -3611,4 +3605,182 @@ body.companion-on #app {
   width: 12px;
   height: 12px;
   border-radius: 50%;
+}
+
+/* ——— Practice area ——— */
+.psy-note {
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 185, 66, 0.45);
+  background: rgba(245, 185, 66, 0.1);
+  font-size: 13px;
+}
+.psy-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.psy-row.end {
+  justify-content: flex-end;
+}
+.psy-tests {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.psy-test {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.psy-test:hover {
+  border-color: var(--accent);
+}
+.pt-i {
+  font-size: 26px;
+}
+.pt-b {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pt-b small,
+.pt-b em {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+}
+.pt-s {
+  font-size: 20px;
+  font-weight: 700;
+}
+.psy-hist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.psy-hist .btn {
+  display: grid;
+  grid-template-columns: 140px 1fr 40px;
+  text-align: left;
+}
+.psy-intro {
+  max-width: 620px;
+  margin: 20px auto;
+  text-align: center;
+  padding: 28px;
+}
+.psy-intro p {
+  line-height: 1.5;
+  margin: 14px 0;
+}
+.psy-icon {
+  font-size: 48px;
+}
+.psy-stage {
+  position: relative;
+  min-height: 460px;
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #0b1017;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  user-select: none;
+  touch-action: none;
+}
+.psy-stage.red {
+  background: #8e1f1c;
+}
+.psy-stage.green {
+  background: #1f8a4c;
+}
+.psy-big {
+  font-size: 72px;
+  font-weight: 800;
+}
+.psy-seq {
+  font-size: 44px;
+  font-weight: 700;
+  white-space: pre;
+}
+.psy-q {
+  font-size: 22px;
+  max-width: 620px;
+  text-align: center;
+}
+.psy-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  max-width: 760px;
+}
+.psy-choices .btn {
+  min-width: 90px;
+  padding: 12px 18px;
+  font-size: 16px;
+}
+.psy-canvas {
+  width: min(100%, 760px);
+  max-height: 56vh;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.psy-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 76px);
+  gap: 10px;
+}
+.psy-cell {
+  height: 76px;
+  border-radius: 10px;
+  border: 2px solid #2c3644;
+  background: #18202b;
+  cursor: pointer;
+}
+.psy-cell.pick {
+  background: #b3541e;
+}
+.psy-cell.on {
+  background: #35a7ff;
+}
+.psy-cell.on.pick {
+  background: #4cd07d;
+}
+.psy-fix {
+  font-size: 48px;
+}
+.psy-dot {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  margin: -17px;
+  border-radius: 50%;
+  background: #ffd23f;
+  box-shadow: 0 0 18px #ffd23f;
+}
+.psy-sum {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+}
+.psy-sum p,
+.psy-sum h2 {
+  margin: 4px 0;
 }

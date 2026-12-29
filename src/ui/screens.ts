@@ -35,6 +35,7 @@ import { CONDITION_LABEL, clearSummaryLog, experiment, loggedSummaries, summaryC
 import type { ReportData } from '../game/session';
 import type { ReportActions } from './report';
 import { signQuiz } from './signQuiz';
+import { leavePsych, psychScreen } from '../psych/ui';
 import { plateHtml, provincePicker } from './provincePicker';
 import { provinceByCode, regionalWeather, REGIONS } from '../world/provinces';
 import { clearGhosts, ghostCount } from '../game/ghost';
@@ -58,7 +59,7 @@ export interface AppApi {
   isPhone: boolean;
 }
 
-type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles' | 'signs' | 'province';
+type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles' | 'signs' | 'province' | 'psych';
 
 const LAST_CFG = 'ssc-last-config';
 
@@ -70,6 +71,11 @@ export class Screens {
   private overlay: HTMLElement;
   private settingsTimer = 0;
   private overlayDispose: (() => void) | null = null;
+  private pageDispose: (() => void) | null = null;
+  private disposePage() {
+    this.pageDispose?.();
+    this.pageDispose = null;
+  }
   onOverlayChange: ((open: boolean) => void) | null = null;
 
   constructor(host: HTMLElement, app: AppApi) {
@@ -87,11 +93,13 @@ export class Screens {
     this.root.classList.remove('hidden');
     this.root.innerHTML = '';
     window.clearInterval(this.settingsTimer);
+    this.disposePage();
     const page = this.build(name);
     this.root.append(page);
   }
 
   back() {
+    if (this.stack[this.stack.length - 1] === 'psych') leavePsych();
     this.stack.pop();
     const prev = this.stack[this.stack.length - 1] ?? 'main';
     if (this.app.inSession() && !this.stack.length) {
@@ -102,16 +110,21 @@ export class Screens {
     this.show(prev, false);
   }
 
+  get pageBusy() {
+    return !!this.pageDispose;
+  }
+
   get menusVisible() {
     return !this.root.classList.contains('hidden');
   }
 
   /** Redraw the visible menu (e.g. after the link status changed elsewhere). */
   refresh() {
-    if (this.menusVisible) this.show(this.stack[this.stack.length - 1] ?? 'main', false);
+    if (this.menusVisible && !this.pageDispose) this.show(this.stack[this.stack.length - 1] ?? 'main', false);
   }
 
   hideMenus() {
+    this.disposePage();
     this.root.classList.add('hidden');
     this.root.innerHTML = '';
     this.stack = [];
@@ -138,6 +151,11 @@ export class Screens {
         return this.frame('İl Seçimi', [provincePicker((p) => {
           if (p) storage.set(LAST_CFG, { ...this.lastCfg(), weather: regionalWeather(REGIONS[p.region], Math.random()) });
         })], { wide: true });
+      case 'psych': {
+        const p = psychScreen((id) => this.startMission(id));
+        this.pageDispose = p.dispose;
+        return this.frame('Psikoteknik Alıştırma Alanı', [p.root], { wide: true });
+      }
       case 'signs':
         return this.frame('Trafik Levhaları', [signQuiz()], { wide: true });
     }
@@ -206,6 +224,7 @@ export class Screens {
       tile('🎯', 'Görevler', 'Kalibrasyon, beceri ve şehir görevleri', () => this.show('missions')),
       tile(calibrated ? '✅' : '🧭', calibrated ? 'Kalibrasyonu Yenile' : 'Kalibrasyon Programı', calibrated ? 'Kişisel profilin hazır' : 'Önerilen ilk adım (~7 dk)', () => this.startMission('calibration')),
       experiment.feedbackHidden ? null : tile('📋', 'Sürücü Karnesi', p ? `${p.karne.sessions} oturum · ${p.badges.length} rozet` : 'Profil gerektirir', () => this.show('karne')),
+      experiment.active ? null : tile('🧠', 'Psikoteknik Alıştırma', 'Dikkat, tepki, algı ve sabır alıştırmaları', () => this.show('psych')),
       experiment.active ? null : tile('📍', 'İl Seçimi', prov ? `${prov.plate} ${prov.name} · ${REGIONS[prov.region].name}` : '81 il, plaka ve bölgesel görünüm', () => this.show('province')),
       tile('⚙️', 'Ayarlar', 'Grafik, kontrol, direksiyon, tarama modu', () => this.show('settings')),
       tile('❓', 'Nasıl Oynanır', 'Kontroller ve puanlama', () => this.show('help')),
@@ -1218,7 +1237,7 @@ function helpHtml(): string {
 <ol><li><b>Kalibrasyon Programı</b> ile başla: kişisel sürüş stilin çıkarılır.</li><li><b>Beceri</b> görevleriyle zayıf yönlerini çalış (park, MSM, tepki).</li><li><b>Şehir</b>de serbest sür, görev panosundan (J) görev seç.</li></ol></div>
 <div class="card"><h3>Ayna → Sinyal → Manevra</h3><p>Şerit değiştirirken ve dönerken güvenli sıra:</p><ol><li>İç dikiz + ilgili yan ayna (${promptHtml('mirrorRear')}, ${promptHtml('mirrorL')}/${promptHtml('mirrorR')})</li><li>Sinyal (${promptHtml('signalL')}/${promptHtml('signalR')}) — en az 1–3 sn önce</li><li>Kör nokta: omuz kontrolü (${promptHtml('shoulder')} + ${promptHtml('mirrorL')}/${promptHtml('mirrorR')})</li><li>Manevra, sonra sinyali kapat</li></ol><p>Aynaya sürekli değil <b>gerektiğinde</b> bak: kalkış, yavaşlama, şerit değişimi, dönüş, sollama, trafiğe katılma ve kavşak yaklaşımı öncesinde. Gereksiz sık ve uzun bakışlar puan düşürür.</p><p class="muted small">Dönüşlerde sinyal direksiyon düzelince kendiliğinden kapanır; şerit değişiminde kapatmak sana kalır.</p></div>
 <div class="card"><h3>Puanlama</h3><p>5 bileşen: <b>Güvenli sürüş %30</b> (çarpışma, ramak kala/TTC, takip mesafesi, ani manevralar, tepki) · <b>Kural %25</b> (hız, ışık, DUR, öncelik, yaya, sinyal, yön) · <b>Gözlem %20</b> (manevra öncesi ayna, omuz, gerektiğinde ayna, bakış disiplini, kavşak taraması) · <b>Araç hâkimiyeti %15</b> (jerk, konfor, direksiyon yön değiştirme) · <b>Görev & güzergâh %10</b>.</p><p>Ağır ihlaller toplam puana tavan koyar (ör. kırmızı ışık 72, ağır kaza 40, yayaya çarpma 20).</p></div>
-<div class="card"><h3>Trafik kuralları</h3><ul><li>Hız sınırları bölgeye göre değişir: sokak 30, cadde 50, şehir merkezi 40, okul/hastane/park çevresi 30, yaya öncelikli çarşı 20, bulvar 60–70, şehir dışı yollar 90, bölünmüş çevre yolu 110 (kavşak yaklaşımı 70, virajlar 90).</li><li>Bölünmüş yolda sağdan gidin, sollamayı soldan yapıp sağa dönün; emniyet şeridinde gidilmez, sağdan sollama yapılmaz.</li><li>Dönel kavşakta içerideki araç önceliklidir; çıkarken sağ sinyal verin.</li><li>Kavşağa yaklaşırken düz (kesintisiz) çizgide şerit değiştirilmez.</li><li>Sirenli ambulans/polis gelince sağa yanaşıp yavaşlayın.</li><li>Hastane ve okul bölgesinde korna çalınmaz.</li><li>Kırmızı ve kırmızı+sarıda geçilmez; sarıda güvenle durabiliyorsan dur.</li><li>DUR levhasında tam dur (0 km/h), yol ver levhasında ana yola öncelik ver.</li><li>Sarı baklava levha <b>anayol</b>da olduğunuzu gösterir. <b>Tali yol</b>dan çıkarken anayoldaki araçlara, sola dönerken karşıdan gelenlere yol verin. Bulunduğunuz yolun türü mini haritanın üstünde yazar.</li><li>Dönüş yasakları, mecburi yön, sollama yasağı ve park/duraklama yasağı levhalarına uyun; ihlaller puanı düşürür.</li><li>Tek yönlü yollara girilmez levhasından girme.</li><li>Yaya geçidinde yayaya yol ver.</li><li>Takip mesafesi hızın (km/h) yarısı kadar metre olmalı (50 km/h → 25 m), en az bir araç boyu; yağmurda %50 fazla.</li><li>Gece ve yağmurda farlar açık.</li></ul></div>
+<div class="card"><h3>Trafik kuralları</h3><ul><li>Hız sınırları bölgeye göre değişir: sokak 30, cadde 50, şehir merkezi 40, okul/hastane/park çevresi 30, yaya öncelikli çarşı 20, bulvar 60–70, şehir dışı yollar 90, bölünmüş çevre yolu 110 (kavşak yaklaşımı 70, virajlar 90).</li><li>Bölünmüş yolda sağdan gidin, sollamayı soldan yapıp sağa dönün; emniyet şeridinde gidilmez, sağdan sollama yapılmaz.</li><li>Dönel kavşakta içerideki araç önceliklidir; çıkarken sağ sinyal verin.</li><li>Kavşağa yaklaşırken düz (kesintisiz) çizgide şerit değiştirilmez.</li><li>Sirenli ambulans/polis gelince sağa yanaşıp yavaşlayın.</li><li>Hastane ve okul bölgesinde korna çalınmaz.</li><li>Kırmızı ve kırmızı+sarıda geçilmez; sarıda güvenle durabiliyorsan dur.</li><li>DUR levhasında tam dur (0 km/h), yol ver levhasında ana yola öncelik ver.</li><li>Sarı baklava levha <b>anayol</b>da olduğunuzu gösterir. <b>Tali yol</b>dan çıkarken anayoldaki araçlara, sola dönerken karşıdan gelenlere yol verin. Bulunduğunuz yolun türü sol üstte, görev panelinin altında yazar.</li><li>Dönüş yasakları, mecburi yön, sollama yasağı ve park/duraklama yasağı levhalarına uyun; ihlaller puanı düşürür.</li><li>Tek yönlü yollara girilmez levhasından girme.</li><li>Yaya geçidinde yayaya yol ver.</li><li>Takip mesafesi hızın (km/h) yarısı kadar metre olmalı (50 km/h → 25 m), en az bir araç boyu; yağmurda %50 fazla.</li><li>Gece ve yağmurda farlar açık.</li></ul></div>
 </div>
 <div class="card">${keymapHtml()}</div>`;
 }

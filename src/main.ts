@@ -19,6 +19,7 @@ import type { LinkState, LinkTelemetry } from './link/protocol';
 import { experiment } from './coach/experiment';
 import { exportExperimentSession, telemetryCsv } from './ui/sessionExport';
 import { TIME_LABEL, WEATHER_LABEL } from './world/environment';
+import { abortDrive, finishDrive, practiceActive } from './psych/ui';
 
 type Mode = 'menu' | 'loading' | 'driving';
 
@@ -231,6 +232,11 @@ class App implements AppApi, HostSource {
     experiment.locked = false;
     this.useMenuBackground();
     this.screens.show('main');
+    if (practiceActive() || this.toPractice) {
+      abortDrive();
+      this.toPractice = false;
+      if (!experiment.active) this.screens.show('psych');
+    }
   }
 
   startBoardMission(id: string) {
@@ -281,9 +287,18 @@ class App implements AppApi, HostSource {
     };
   }
 
+  private toPractice = false;
+
   private showReport(d: ReportData) {
     const s = this.session;
     if (!s) return;
+    if (d.mission?.def.practice && practiceActive()) {
+      finishDrive(d.mission.success, d.stats.reactionTimes);
+      this.toPractice = true;
+      s.setPaused(true);
+      setTimeout(() => this.quitToMenu(), 0);
+      return;
+    }
     hostBridge.report(d);
     s.setPaused(true);
     this.hud.setVisible(false);
@@ -377,7 +392,7 @@ class App implements AppApi, HostSource {
     const dt = Math.max(0, Math.min(0.1, (t - this.last) / 1000));
     this.last = t;
     // Companion dashboard up, or a menu overlay (e.g. the QR scanner) covering the animated city: save the GPU
-    if (this.suspended || (this.mode === 'menu' && this.screens.overlayOpen)) return;
+    if (this.suspended || (this.mode === 'menu' && (this.screens.overlayOpen || this.screens.pageBusy))) return;
     if (this.mode === 'driving' && this.session) {
       const t0 = performance.now();
       const info = this.pipeline.renderer.info;
