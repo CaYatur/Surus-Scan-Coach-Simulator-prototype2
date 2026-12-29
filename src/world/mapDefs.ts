@@ -90,6 +90,8 @@ export type MapDef = {
   priorityJunctions?: boolean;
   /** Place enforceable signed rules (turn bans, no overtaking, road works …). */
   signedRules?: boolean;
+  /** Chosen province and its regional theme. */
+  locale?: import('./provinces').Locale;
   /** Ambient car population multiplier. */
   trafficScale: number;
 };

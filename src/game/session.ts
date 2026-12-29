@@ -31,6 +31,7 @@ import { FOLLOW_MIN_KMH, LEAD_SEARCH_M, fmtGap, followRange, requiredGap } from 
 import { NEED_LABEL } from '../coach/scan';
 import { hasPriority, ROLE_LABEL, RULE_INFO } from '../world/roadRules';
 import { esc } from '../ui/dom';
+import { plateText } from '../world/provinces';
 import { assistAllowed, CollisionAssist, type AssistLog, type Obstacle } from '../vehicle/assist';
 import { GhostCar } from '../vehicle/ghostCar';
 import { fmtDelta, ghostKey, GhostRecorder, GhostReplay, loadGhost, saveGhost } from './ghost';
@@ -170,6 +171,7 @@ export class Session implements MissionHost {
     const s = settings.get();
     this.dyn = new VehicleDynamics(PARAMS[s.playerCar]);
     this.car = new PlayerCar(s.playerCar, s.playerColor);
+    if (bundle.map.locale) this.car.setPlate(plateText(bundle.map.locale.province));
     bundle.scene.add(this.car.root);
     this.rig = new CameraRig(this.camera);
     this.rig.setMode('cockpit');
@@ -993,7 +995,7 @@ export class Session implements MissionHost {
         navDist: b.nav.instruction ? `${Math.round(b.nav.instruction.dist)} m` : '',
         navArrow: b.nav.instruction?.arrow ?? '',
         clock: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
-        temp: b.env.weather === 'rain' ? '12°C' : b.env.time === 'night' ? '14°C' : '22°C',
+        temp: b.map.locale ? `${b.map.locale.theme.temp - (b.env.weather === 'rain' ? 6 : 0) - (b.env.time === 'night' ? 6 : 0)}°C` : b.env.weather === 'rain' ? '12°C' : b.env.time === 'night' ? '14°C' : '22°C',
         wipers: this.wipers,
       },
       dt,

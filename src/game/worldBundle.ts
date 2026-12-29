@@ -10,6 +10,7 @@ import { MapRenderer } from '../ui/mapRenderer';
 import { settings, type QualityProfile } from '../core/settings';
 import type { MarkerOpts } from '../missions/mission';
 import { LAYER_DETAIL } from '../vehicle/cockpit';
+import { localizeMap } from '../world/provinces';
 
 /** Everything that belongs to one map: scene graph, simulation systems and map rendering. */
 export class WorldBundle {
@@ -26,8 +27,11 @@ export class WorldBundle {
   private markerMap = new Map<string, THREE.Object3D>();
   private markerTime = 0;
 
-  constructor(id: MapDef['id'], renderer: THREE.WebGLRenderer, q: QualityProfile) {
-    this.map = MAPS[id];
+  readonly province: number;
+
+  constructor(id: MapDef['id'], renderer: THREE.WebGLRenderer, q: QualityProfile, province = 0) {
+    this.province = province;
+    this.map = localizeMap(MAPS[id], province);
     this.world = new CityWorld(this.map, q.anisotropy);
     this.scene.add(this.world.group);
     this.env = new Environment(this.scene, renderer);
@@ -41,6 +45,11 @@ export class WorldBundle {
     this.mapRenderer = new MapRenderer(this.world.net);
     this.scene.add(this.markers);
     this.applyQuality(q);
+  }
+
+  /** Release GPU buffers of a world that is being replaced. */
+  dispose() {
+    this.scene.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
   }
 
   applyQuality(q: QualityProfile) {

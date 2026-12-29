@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { carMaterials, carParts, cabinProfile, type CarParts } from './carModels';
+import { carMaterials, carParts, plateMount, cabinProfile, type CarParts } from './carModels';
 import { Cockpit, LAYER_EXTERIOR, type CockpitState } from './cockpit';
 import type { VehicleDynamics } from './dynamics';
 import type { PlayerCarType } from '../core/settings';
@@ -120,6 +120,43 @@ export class PlayerCar {
   /** Visibility per camera is handled with layers; this only toggles the whole car. */
   setVisible(v: boolean) {
     this.root.visible = v;
+  }
+
+  /** Readable Turkish licence plate on both bumpers. */
+  setPlate(text: string) {
+    const m = plateMount(this.type);
+    if (!m) return;
+    const c = document.createElement('canvas');
+    c.width = 520;
+    c.height = 120;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#f7f7f4';
+    g.fillRect(0, 0, 520, 120);
+    g.fillStyle = '#1d4fa3';
+    g.fillRect(0, 0, 60, 120);
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = 'bold 30px Arial, sans-serif';
+    g.fillText('TR', 30, 92);
+    g.fillStyle = '#111';
+    g.font = 'bold 84px "Arial Narrow", Arial, sans-serif';
+    g.fillText(text, 290, 64, 430);
+    g.strokeStyle = '#111';
+    g.lineWidth = 6;
+    g.strokeRect(3, 3, 514, 114);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 });
+    const geo = new THREE.PlaneGeometry(0.52, 0.12);
+    for (const [at, rot] of [[m.front, 0], [m.rear, Math.PI]] as const) {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(0, at.y, at.z);
+      mesh.rotation.y = rot;
+      mesh.layers.set(LAYER_EXTERIOR);
+      this.exterior.add(mesh);
+    }
   }
 
   sync(dyn: VehicleDynamics, ls: LightState, dt: number, nightFactor: number) {

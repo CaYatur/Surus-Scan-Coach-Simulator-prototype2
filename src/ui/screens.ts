@@ -35,6 +35,8 @@ import { CONDITION_LABEL, clearSummaryLog, experiment, loggedSummaries, summaryC
 import type { ReportData } from '../game/session';
 import type { ReportActions } from './report';
 import { signQuiz } from './signQuiz';
+import { plateHtml, provincePicker } from './provincePicker';
+import { provinceByCode, regionalWeather, REGIONS } from '../world/provinces';
 import { clearGhosts, ghostCount } from '../game/ghost';
 
 export interface AppApi {
@@ -56,7 +58,7 @@ export interface AppApi {
   isPhone: boolean;
 }
 
-type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles' | 'signs';
+type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles' | 'signs' | 'province';
 
 const LAST_CFG = 'ssc-last-config';
 
@@ -132,6 +134,10 @@ export class Screens {
         return this.helpScreen();
       case 'profiles':
         return this.profilesScreen();
+      case 'province':
+        return this.frame('İl Seçimi', [provincePicker((p) => {
+          if (p) storage.set(LAST_CFG, { ...this.lastCfg(), weather: regionalWeather(REGIONS[p.region], Math.random()) });
+        })], { wide: true });
       case 'signs':
         return this.frame('Trafik Levhaları', [signQuiz()], { wide: true });
     }
@@ -185,6 +191,7 @@ export class Screens {
   private mainMenu(): HTMLElement {
     const p = activeProfile();
     const calibrated = !!p?.baseline.ready;
+    const prov = provinceByCode(settings.get().province);
     const tile = (icon: string, title: string, sub: string, fn: () => void, cls = '') => {
       const t = el('button', { class: `menu-tile ${cls}`, html: `<span class="mt-i">${icon}</span><span class="mt-t">${esc(title)}</span><span class="mt-s">${esc(sub)}</span>` });
       t.onclick = fn;
@@ -199,6 +206,7 @@ export class Screens {
       tile('🎯', 'Görevler', 'Kalibrasyon, beceri ve şehir görevleri', () => this.show('missions')),
       tile(calibrated ? '✅' : '🧭', calibrated ? 'Kalibrasyonu Yenile' : 'Kalibrasyon Programı', calibrated ? 'Kişisel profilin hazır' : 'Önerilen ilk adım (~7 dk)', () => this.startMission('calibration')),
       experiment.feedbackHidden ? null : tile('📋', 'Sürücü Karnesi', p ? `${p.karne.sessions} oturum · ${p.badges.length} rozet` : 'Profil gerektirir', () => this.show('karne')),
+      experiment.active ? null : tile('📍', 'İl Seçimi', prov ? `${prov.plate} ${prov.name} · ${REGIONS[prov.region].name}` : '81 il, plaka ve bölgesel görünüm', () => this.show('province')),
       tile('⚙️', 'Ayarlar', 'Grafik, kontrol, direksiyon, tarama modu', () => this.show('settings')),
       tile('❓', 'Nasıl Oynanır', 'Kontroller ve puanlama', () => this.show('help')),
     ]);
@@ -242,6 +250,7 @@ export class Screens {
   private freeSetup(): HTMLElement {
     const cfg = { ...this.lastCfg(), mode: 'free' as const };
     const s = settings.get();
+    const prov = experiment.active ? null : provinceByCode(s.province);
     const maps = el('div', { class: 'map-cards' });
     const renderMaps = () => {
       maps.innerHTML = '';
@@ -249,7 +258,7 @@ export class Screens {
         const m = MAPS[id];
         const c = el('button', {
           class: `map-card ${cfg.mapId === id ? 'sel' : ''}`,
-          html: `<div class="mc-img mc-${id}"></div><div class="mc-t">${esc(m.name)}</div><div class="mc-s">${esc(m.subtitle)}</div><p>${esc(m.description)}</p>`,
+          html: `<div class="mc-img mc-${id}"></div><div class="mc-t">${esc(id === 'city' && prov ? `${m.name} — ${prov.name}` : m.name)}</div><div class="mc-s">${esc(m.subtitle)}</div><p>${esc(m.description)}</p>`,
         });
         c.onclick = () => {
           cfg.mapId = id;
@@ -307,7 +316,12 @@ export class Screens {
       }
     };
     drawCars();
+    const provBtn = this.btn(prov ? 'İli değiştir' : 'İl seç', 'ghost', () => {
+      storage.set(LAST_CFG, cfg);
+      this.show('province');
+    });
     const form = el('div', { class: 'card form' }, [
+      experiment.active ? null : el('div', { class: 'field' }, [el('label', { text: 'İl' }), el('div', { class: 'row-between' }, [el('span', { html: prov ? plateHtml(prov) : 'Genel şehir' }), provBtn])]),
       seg<TimeOfDay>('Zaman', (Object.keys(TIME_LABEL) as TimeOfDay[]).map((k) => [k, TIME_LABEL[k]]), () => cfg.time, (v) => (cfg.time = v)),
       seg<Weather>('Hava', (Object.keys(WEATHER_LABEL) as Weather[]).map((k) => [k, WEATHER_LABEL[k]]), () => cfg.weather, (v) => (cfg.weather = v)),
       range('Trafik yoğunluğu', () => cfg.traffic, (v) => (cfg.traffic = v), density),

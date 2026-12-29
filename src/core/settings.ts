@@ -58,6 +58,8 @@ export type Settings = {
   surpriseEvents: boolean;
   emergencyVehicles: boolean;
   endOnHardCrash: boolean;
+  /** Plate code of the chosen province (0 = generic city). */
+  province: number;
   // Driver assists
   collisionWarning: boolean;
   autoBrake: boolean;
@@ -106,6 +108,7 @@ export const DEFAULT_SETTINGS: Settings = {
   surpriseEvents: true,
   emergencyVehicles: true,
   endOnHardCrash: false,
+  province: 0,
   collisionWarning: true,
   autoBrake: false,
   ghostCar: true,

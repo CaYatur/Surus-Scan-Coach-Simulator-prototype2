@@ -123,8 +123,14 @@ class App implements AppApi, HostSource {
 
   private getBundle(id: 'training' | 'city'): WorldBundle {
     let b = this.bundles.get(id);
+    // Experiments always use the same neutral city
+    const province = experiment.active ? 0 : settings.get().province;
+    if (b && b.province !== province) {
+      b.dispose();
+      b = undefined;
+    }
     if (!b) {
-      b = new WorldBundle(id, this.pipeline.renderer, qualityProfile(settings.get().quality));
+      b = new WorldBundle(id, this.pipeline.renderer, qualityProfile(settings.get().quality), province);
       this.bundles.set(id, b);
     }
     return b;
