@@ -117,8 +117,17 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+let promptOverride: ((a: string) => string | null) | null = null;
+
+/** VR controllers replace the labels while a headset session runs. */
+export function setPromptOverride(fn: ((a: string) => string | null) | null) {
+  promptOverride = fn;
+}
+
 /** Plain label, for toasts and mission text. */
 export function promptPlain(action: BindAction, device: ControlDevice = current): string {
+  const o = promptOverride?.(action);
+  if (o) return o;
   if (device === 'keyboard') return actionKeys(action);
   return glyph(action, device)?.text ?? '—';
 }
@@ -140,6 +149,7 @@ export function promptHtml(action: BindAction, device: ControlDevice = current):
 
 /** Replace `{throttle}` style tokens with the active device's label. */
 export function expandPromptText(text: string, device: ControlDevice = current): string {
+  if (promptOverride) text = text.replace('{shoulder} + ayna', '{shoulder}');
   return text.replace(/\{([a-zA-Z]\w*)\}/g, (all, name: string) => {
     const plain = promptPlain(name as BindAction, device);
     return plain === '—' ? all : plain;

@@ -166,6 +166,36 @@ Gökyüzü + güneş/ay, gölgeler, PBR malzemeler, ortam yansımaları, bloom, 
 
 Gamepad: sol çubuk direksiyon, RT gaz, LT fren, B el freni, LB/RB sinyal, sağ çubuk ayna/omuz bakışı, Y kamera, X dörtlü, R3 hız sabitleyici; manuel modda D-pad ↑/↓ vites.
 
+## VR modu (WebXR)
+
+Siteyi Oculus Quest 2 gibi WebXR destekleyen bir gözlüğün tarayıcısında **HTTPS** üzerinden açın ve **VR'a gir** düğmesine basın. Düğme yalnızca `immersive-vr` desteklendiğinde görünür. Kod `src/vr/` altındadır.
+
+- Sürücü koltuğuna oturan, aracı izleyen kamera; görüşü ortalama, konfor karartması (kapalı / hafif / güçlü) ve ufuk kilidi.
+- Ana menü, serbest sürüş, görevler, ayarlar, duraklatma, harita, görev panosu ve oturum raporu VR içinde açılır.
+- Kokpitte hız, vites, navigasyon, görev ve uyarı göstergeleri.
+- Ayna ve omuz kontrolü başınızı çevirerek yapılır.
+- Quest 2 performans profili: gölge ve son işleme kapalı, daha az trafik, kısa çizim mesafesi, seyrek ve düşük çözünürlüklü aynalar, destekleniyorsa sabit foveasyon.
+- Deney modunun kontrol koşulunda puan, kontrol göstergesi, olay titreşimi ve rapor gizlenir. Deney ayarları VR'a girmeden önce yapılır.
+
+| İşlev | Touch kumandası |
+|---|---|
+| Direksiyon | Sol çubuk sola / sağa (veya "Direksiyonu tut" modunda kavrama tuşuyla tutup çevirme) |
+| Gaz / Fren | Sağ tetik / Sol tetik |
+| Sinyal | Sağ çubuk sola / sağa |
+| İleri (D) / Geri (R), manuelde vites | Sağ çubuk yukarı / aşağı |
+| El freni | A (basılı tut) |
+| Korna | B (basılı tut) |
+| Farlar | X |
+| Duraklat | Y |
+| Dörtlü | Sağ çubuğa bas |
+| Görüşü ortala | Sol çubuğa bas |
+| Hız sabitleyici | Sağ kavrama (tutma modunda duraklatma menüsü) |
+| Debriyaj (manuel) | Sol kavrama (tutma modunda sol çubuk aşağı) |
+| Harita, görev panosu, aracı şeride alma, silecek | Duraklatma menüsü |
+| Menüler | İşaret edip tetik; çubukla gezinme, A onay, B geri |
+
+VR modu tarayıcıda taklit edilen bir Quest 2 (IWER) ile denendi; gerçek gözlükte henüz test edilmedi. Profil oluşturma, ayrıntılı rapor ve dışa aktarma için VR dışındaki arayüz kullanılır.
+
 ## Proje yapısı
 
 ```
@@ -180,6 +210,7 @@ src/
   game/       oturum (ana döngü), harita paketi ve hayalet araç kaydı
   ui/         HUD, menüler, rapor, grafikler, harita çizimi
   link/       telefon ⇄ bilgisayar bağlantısı (MQTT/WebSocket, uçtan uca şifreli), QR, Canlı Koç ekranı
+  vr/         WebXR modu: kumanda eşlemesi, baş kontrolü, dünya içi menüler ve gösterge
   audio/      sentezlenmiş sesler + Türkçe sesli yönlendirme
 tests/        Vitest birim testleri
 ```

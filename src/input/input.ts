@@ -70,6 +70,12 @@ export class Input {
   private lastActivity = performance.now();
   private lastSource: InputSource = 'keyboard';
   enabled = true;
+  /** External input (VR controllers) merged into every frame. */
+  external: ((f: FrameInput, dt: number) => void) | null = null;
+
+  markActive() {
+    this.lastActivity = performance.now();
+  }
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -251,7 +257,7 @@ export class Input {
     }
 
     if (glance !== 'none') active = true;
-    return {
+    const frame: FrameInput = {
       drive: {
         throttle: clamp(drive.throttle, 0, 1),
         brake: clamp(drive.brake, 0, 1),
@@ -266,6 +272,8 @@ export class Input {
       active,
       source,
     };
+    if (this.external && this.enabled) this.external(frame, dt);
+    return frame;
   }
 
   /** Live gamepad axes snapshot for the wheel calibration UI. */
