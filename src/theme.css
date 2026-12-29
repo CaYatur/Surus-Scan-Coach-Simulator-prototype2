@@ -689,8 +689,3 @@ svg [stroke="#ab47bc"] { stroke: #b4a7c9; }
 svg [fill="#ab47bc"] { fill: #b4a7c9; }
 [style*="--c: #ab47bc"], [style*="--c:#ab47bc"] { --c: #b4a7c9 !important; }
 .sc-bar i[style*="#42a5f5"], .sc-bar i[style*="#66bb6a"], .sc-bar i[style*="#ab47bc"], .sc-bar i[style*="#ef5350"], .sc-bar i[style*="#ffa726"] { background: var(--accent) !important; }
-
-/* ——— VR entry ——— */
-#vr-enter { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 1000; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; box-shadow: var(--shadow); white-space: nowrap; }
-#vr-enter .ic { width: 22px; height: 22px; vertical-align: middle; }
-body:has(#menu-root:not(.hidden) > .main) #vr-enter { left: auto; right: 32px; bottom: 32px; transform: none; }

@@ -117,6 +117,19 @@ class App implements AppApi, HostSource, VrHost {
 
   // ——————————————————————————— VR hooks ———————————————————————————
 
+  vrAvailable() {
+    return !!this.vr?.available && !this.vr.active;
+  }
+
+  enterVr() {
+    return this.vr ? this.vr.enter() : Promise.resolve(false);
+  }
+
+  vrAvailabilityChanged() {
+    if (this.screens.menusVisible) this.screens.refresh();
+    else if (document.querySelector('.pause')) this.screens.pauseMenu();
+  }
+
   vrLoading() {
     return this.mode === 'loading';
   }

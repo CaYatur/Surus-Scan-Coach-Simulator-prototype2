@@ -1,3 +1,4 @@
+import { icon } from './icons';
 import { el, esc, fmtDate, scoreColor, download } from './dom';
 import { lineChart, radarSvg, stars } from './charts';
 import { bindSessionAnalysis, sessionAnalysisHtml } from './sessionDetailView';
@@ -57,6 +58,8 @@ export interface AppApi {
   companion: Companion;
   /** Phone/tablet: the main menu offers the companion-display QR. */
   isPhone: boolean;
+  vrAvailable(): boolean;
+  enterVr(): Promise<boolean>;
 }
 
 type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles' | 'signs' | 'province' | 'psych';
@@ -204,6 +207,23 @@ export class Screens {
     return chip;
   }
 
+  /** Starts VR from a menu item; a failure is reported on the item itself. */
+  private enterVr(label: () => HTMLElement | null) {
+    void this.app.enterVr().then((ok) => {
+      const l = label();
+      if (ok || !l) return;
+      const before = l.textContent;
+      l.textContent = 'VR başlatılamadı, tekrar dene';
+      setTimeout(() => (l.textContent = before), 4000);
+    });
+  }
+
+  private vrButton(): HTMLElement | null {
+    if (!this.app.vrAvailable()) return null;
+    const b = this.btn("VR'a gir", '', () => this.enterVr(() => b), { 'data-vr-enter': '' });
+    return b;
+  }
+
   // ——————————————————————————— main ———————————————————————————
 
   private mainMenu(): HTMLElement {
@@ -221,6 +241,7 @@ export class Screens {
     });
     const tiles = el('div', { class: 'menu-tiles' }, [
       tile('🚗', 'Serbest Sürüş', 'Şehirde dolaş, istediğin görevi seç', () => this.show('free'), 'primary'),
+      this.app.vrAvailable() ? tile(icon('vr-headset'), "VR'a Gir", 'Gözlük ve kumandalarla kokpitten sür', () => this.enterVr(() => this.root.querySelector<HTMLElement>('[data-vr-enter] .mt-s'))) : null,
       tile('🎯', 'Görevler', 'Kalibrasyon, beceri ve şehir görevleri', () => this.show('missions')),
       tile(calibrated ? '✅' : '🧭', calibrated ? 'Kalibrasyonu Yenile' : 'Kalibrasyon Programı', calibrated ? 'Kişisel profilin hazır' : 'Önerilen ilk adım (~7 dk)', () => this.startMission('calibration')),
       experiment.feedbackHidden ? null : tile('📋', 'Sürücü Karnesi', p ? `${p.karne.sessions} oturum · ${p.badges.length} rozet` : 'Profil gerektirir', () => this.show('karne')),
@@ -229,6 +250,7 @@ export class Screens {
       tile('⚙️', 'Ayarlar', 'Grafik, kontrol, direksiyon, tarama modu', () => this.show('settings')),
       tile('❓', 'Nasıl Oynanır', 'Kontroller ve puanlama', () => this.show('help')),
     ]);
+    if (this.app.vrAvailable()) tiles.children[1]?.setAttribute('data-vr-enter', '');
     if (!this.app.isPhone && experiment.active) {
       tiles.append(tile('📱', 'Telefon Ekranı', 'Deney modunda kapalı (geri bildirim sızmasın)', () => undefined, 'link-tile disabled'));
     } else if (!this.app.isPhone) {
@@ -628,6 +650,8 @@ export class Screens {
       ['deney', 'Deney'],
       ['veri', 'Veri'],
     ];
+    if (this.app.vrAvailable()) tabs.splice(1, 0, ['vr', 'VR']);
+    else if (this.settingsTab === 'vr') this.settingsTab = 'grafik';
     const bar = el('div', { class: 'seg tabs-big' });
     const body = el('div', { class: 'card settings-body' });
     const draw = () => {
@@ -656,6 +680,10 @@ export class Screens {
         return linkSettings(this.app.companion, () => this.linkPanel(), this.app.isPhone);
       case 'deney':
         return this.experimentSettings(redraw);
+      case 'vr': {
+        const b = this.vrButton();
+        return [el('div', { class: 'toggle-row' }, [el('div', {}, [el('b', { text: 'VR modu' }), el('small', { text: 'Gözlük ve kumandalarla sürün. Konfor, kontrol ve performans ayarları VR menüsündedir.' })]), b])];
+      }
       case 'grafik': {
         const seg = el('div', { class: 'seg quality' });
         const names: Record<QualityLevel, string> = { low: 'Düşük', medium: 'Orta', high: 'Yüksek', ultra: 'Ultra' };
@@ -1089,6 +1117,7 @@ export class Screens {
         this.closeOverlay();
         this.show('settings');
       }),
+      this.vrButton(),
       hostBridge.allowed ? this.btn(hostBridge.link.status === 'connected' ? '📱 Telefon bağlı' : '📱 Telefonu bağla', '', () => this.linkPanel()) : null,
       this.btn('Nasıl oynanır', '', () => {
         this.closeOverlay();

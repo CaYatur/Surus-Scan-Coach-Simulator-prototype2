@@ -168,7 +168,7 @@ Gamepad: sol çubuk direksiyon, RT gaz, LT fren, B el freni, LB/RB sinyal, sağ 
 
 ## VR modu (WebXR)
 
-Siteyi Oculus Quest 2 gibi WebXR destekleyen bir gözlüğün tarayıcısında **HTTPS** üzerinden açın ve **VR'a gir** düğmesine basın. Düğme yalnızca `immersive-vr` desteklendiğinde görünür. Kod `src/vr/` altındadır.
+Siteyi Oculus Quest 2 gibi WebXR destekleyen bir gözlüğün tarayıcısında **HTTPS** üzerinden açın ve ana menüden, **Ayarlar → VR** sekmesinden ya da duraklatma menüsünden **VR'a gir** seçeneğini kullanın. Bu seçenek yalnızca `immersive-vr` destekleyen gözlük tarayıcılarında ve bilgisayarlarda görünür; telefon ve tabletlerde gösterilmez. Kod `src/vr/` altındadır.
 
 - Sürücü koltuğuna oturan, aracı izleyen kamera; görüşü ortalama, konfor karartması (kapalı / hafif / güçlü) ve ufuk kilidi.
 - Ana menü, serbest sürüş, görevler, ayarlar, duraklatma, harita, görev panosu ve oturum raporu VR içinde açılır.

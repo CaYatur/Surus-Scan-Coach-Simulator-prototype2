@@ -6,7 +6,7 @@ import type { RenderPipeline } from '../render/pipeline';
 import type { Action, FrameInput, Input } from '../input/input';
 import { expandPromptText, setPromptOverride } from '../input/prompts';
 import type { Hud } from '../ui/hud';
-import { icon } from '../ui/icons';
+import { currentVrDevice, vrDeviceAllowed } from './device';
 import type { ReportActions } from '../ui/report';
 import type { ReportData, Session, SessionConfig } from '../game/session';
 import { EMPTY_PAD, GrabWheel, VrDriveMapper, VrMenuMapper, readPad, vrPrompt, type HandGrab, type PadState } from './controls';
@@ -29,6 +29,8 @@ export interface VrHost {
   /** Called after leaving VR to restore the desktop view. */
   vrEnded(): void;
   vrCloseDesktopUi(): void;
+  /** VR availability changed: menus redraw their entry item. */
+  vrAvailabilityChanged(): void;
   startSession(cfg: SessionConfig): void;
   resume(): void;
   finishSegment(): void;
@@ -48,7 +50,8 @@ export class VrManager {
   readonly vr: VrSettings = loadVrSettings();
   active = false;
   private perf: VrPerfProfile = vrPerfProfile(this.vr.perf);
-  private button: HTMLButtonElement | null = null;
+  /** Whether menus offer VR entry. */
+  available = false;
   private xr: XRSession | null = null;
   private built = false;
 
@@ -93,11 +96,12 @@ export class VrManager {
 
   constructor(private host: VrHost) {
     const xr = navigator.xr;
-    if (!xr?.isSessionSupported) return;
+    if (!xr?.isSessionSupported || !vrDeviceAllowed(currentVrDevice())) return;
     const check = () =>
       xr.isSessionSupported('immersive-vr').then((ok) => {
-        if (ok) this.addButton();
-        else if (this.button) this.button.style.display = 'none';
+        if (ok === this.available) return;
+        this.available = ok;
+        this.host.vrAvailabilityChanged();
       }, () => undefined);
     void check();
     xr.addEventListener?.('devicechange', check);
@@ -106,25 +110,6 @@ export class VrManager {
   /** Quality override while presenting. */
   get quality(): QualityProfile | null {
     return this.active ? this.perf.quality : null;
-  }
-
-  private addButton() {
-    if (this.button) {
-      this.button.style.display = '';
-      return;
-    }
-    const b = document.createElement('button');
-    b.id = 'vr-enter';
-    b.type = 'button';
-    b.className = 'btn primary big';
-    this.label("VR'a gir", b);
-    b.onclick = () => void this.enter();
-    document.body.append(b);
-    this.button = b;
-  }
-
-  private label(t: string, b = this.button) {
-    if (b) b.innerHTML = `${icon('vr-headset')}<span>${t}</span>`;
   }
 
   private build() {
@@ -193,8 +178,9 @@ export class VrManager {
     });
   }
 
-  async enter() {
-    if (this.active || !navigator.xr) return;
+  /** Resolves false when the headset session could not be started. */
+  async enter(): Promise<boolean> {
+    if (this.active || !navigator.xr) return true;
     audio.unlock();
     const r = this.host.pipeline.renderer;
     this.perf = vrPerfProfile(this.vr.perf);
@@ -211,11 +197,7 @@ export class VrManager {
       console.warn('VR başlatılamadı', err);
       r.xr.enabled = false;
       void session?.end().catch(() => undefined);
-      if (this.button) {
-        this.label('VR başlatılamadı, tekrar dene');
-        setTimeout(() => this.label("VR'a gir"), 4000);
-      }
-      return;
+      return false;
     }
     this.xr = session;
     this.active = true;
@@ -256,6 +238,7 @@ export class VrManager {
     r.setAnimationLoop((t, frame) => this.frame(t, frame));
     // Canvas text does not wait for web fonts
     void document.fonts?.load('500 30px "Plex Sans"', 'Ağşİ').then(() => this.active && this.menu.refresh(), () => undefined);
+    return true;
   }
 
   private leave() {
