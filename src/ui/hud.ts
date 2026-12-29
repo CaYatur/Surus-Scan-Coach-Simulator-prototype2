@@ -177,7 +177,7 @@ export class Hud {
 
   /** Following gap in metres against the required gap. */
   setHeadway(gap: number | null, need: number | null) {
-    if (gap == null || need == null) {
+    if (!this.feedback || gap == null || need == null) {
       this.headway.classList.add('hidden');
       return;
     }
@@ -190,7 +190,7 @@ export class Hud {
   /** Small info chip below the mission panel (road role, ghost delta, assists). null hides it. */
   setChip(id: string, html: string | null, tone = '') {
     let c = this.chipEls.get(id);
-    if (html == null) {
+    if (html == null || !this.feedback) {
       c?.el.remove();
       this.chipEls.delete(id);
       return;
@@ -270,6 +270,8 @@ export class Hud {
     this.root.classList.toggle('no-feedback', !on);
     if (!on) {
       this.feed.innerHTML = '';
+      this.headway.classList.add('hidden');
+      this.clearChips();
       this.scores.classList.add('hidden');
     }
   }

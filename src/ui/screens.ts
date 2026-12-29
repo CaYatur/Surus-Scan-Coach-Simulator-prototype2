@@ -1146,7 +1146,7 @@ export class Screens {
         }),
       ]),
       cv,
-      el('div', { class: 'map-legend', html: '<span><i style="background:#e6cf9a"></i>Anayol</span><span><i style="background:#9ea3ab"></i>Tali yol</span><span><i style="background:#e53935"></i>Yol verilmesi gereken kavşak kolu</span>' }),
+      experiment.feedbackHidden ? null : el('div', { class: 'map-legend', html: '<span><i style="background:#e6cf9a"></i>Anayol</span><span><i style="background:#9ea3ab"></i>Tali yol</span><span><i style="background:#e53935"></i>Yol verilmesi gereken kavşak kolu</span>' }),
     ]);
     this.openOverlay(box, 'dim wide');
     cv.onclick = (e) => {

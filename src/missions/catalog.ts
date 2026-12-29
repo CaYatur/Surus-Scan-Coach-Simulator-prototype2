@@ -542,7 +542,7 @@ export const MISSIONS: MissionDef[] = [
     conditions: { time: 'noon', weather: 'clear', traffic: 0.5, peds: 0.6 },
     skills: ['Temel kontrol', 'MSM', 'Tepki', 'Park'],
     steps: (h) => [
-      { ...reachSpeed(25, 'Yola çık ve 25 km/h hıza ulaş'), hint: 'Kalkmadan önce dikiz aynasına bakın ({mirrorRear}), sonra gaza kademeli basın ({throttle}).' },
+      { ...reachSpeed(25, 'Yola çık ve 25 km/h hıza ulaş'), quietHint: reachSpeed(25).hint, hint: 'Kalkmadan önce dikiz aynasına bakın ({mirrorRear}), sonra gaza kademeli basın ({throttle}).' },
       turn('left', 'Sola dön — Eğitim Bulvarı', { ...lanePoint(h, 10, -46, Math.PI / 2), name: 'Eğitim Bulvarı' }),
       laneChange('left', 'Sol şeride geç (Ayna → Sinyal → Omuz)'),
       laneChange('right', 'Tekrar sağ şeride dön'),
@@ -602,7 +602,7 @@ export const MISSIONS: MissionDef[] = [
       laneChange('right', 'Sağ şeride dön'),
       turn('right', 'Sağa dön — Park Sokak', { ...lanePoint(h, 262, 100, 0), name: 'Park Sokak' }),
     ],
-    constraints: () => [msmAll(), { title: 'Gereksiz veya uzun ayna bakışı yok', ok: (h) => h.monitor.stats.needs.excess + h.monitor.stats.needs.long === 0 }, noCollision()],
+    constraints: () => [msmAll(), { title: 'Gereksiz veya uzun ayna bakışı yok', coaching: true, ok: (h) => h.monitor.stats.needs.excess + h.monitor.stats.needs.long === 0 }, noCollision()],
   },
   {
     id: 'parking',

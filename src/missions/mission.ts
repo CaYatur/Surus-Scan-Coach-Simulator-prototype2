@@ -30,6 +30,8 @@ export interface MissionHost {
   readonly signals: SignalController;
   readonly monitor: DrivingMonitor;
   readonly nav: Navigator;
+  /** Experiment control condition: coaching feedback is hidden. */
+  readonly quiet?: boolean;
   player(): HostPlayer;
   time(): number;
   toast(text: string, kind?: 'info' | 'good' | 'warn' | 'bad'): void;
@@ -48,6 +50,8 @@ export type StepCtx = { t: number; data: Record<string, unknown> };
 export type Step = {
   title: string;
   hint?: string;
+  /** Replaces a coaching hint in the control condition. */
+  quietHint?: string;
   voice?: string;
   start?(h: MissionHost, c: StepCtx): void;
   update(h: MissionHost, dt: number, c: StepCtx): StepResult;
@@ -63,6 +67,8 @@ export type Constraint = {
   ok(h: MissionHost): boolean;
   /** Violating fails the whole mission. */
   fatal?: boolean;
+  /** Still scored, but not shown in the control condition. */
+  coaching?: boolean;
 };
 
 export type MissionCategory = 'calibration' | 'skill' | 'city';
@@ -138,7 +144,7 @@ export class MissionRunner {
     this.constraints.forEach((c, i) => {
       if (this.cons[i] && !c.ok(this.host)) {
         this.cons[i] = false;
-        this.host.toast(`Koşul bozuldu: ${c.title}`, 'bad');
+        if (!this.masked(c)) this.host.toast(`Koşul bozuldu: ${c.title}`, 'bad');
         if (c.fatal) this.fail(c.title);
       }
     });
@@ -185,18 +191,23 @@ export class MissionRunner {
     return this.steps[this.index] ?? null;
   }
 
-  objectives(): ObjectiveView[] {
+  private masked(c: Constraint) {
+    return !!c.coaching && !!this.host.quiet;
+  }
+
+  objectives(all = false): ObjectiveView[] {
     const list: ObjectiveView[] = this.steps.map((s, i) => ({ title: s.title, status: this.status[i] }));
-    this.constraints.forEach((c, i) => list.push({ title: c.title, status: this.cons[i] ? (this.state === 'success' ? 'done' : 'active') : 'failed', detail: 'koşul' }));
+    this.constraints.forEach((c, i) => (all || !this.masked(c)) && list.push({ title: c.title, status: this.cons[i] ? (this.state === 'success' ? 'done' : 'active') : 'failed', detail: 'koşul' }));
     return list;
   }
 
   counts() {
-    const obs = this.objectives();
+    const obs = this.objectives(true);
     return { total: obs.length, done: obs.filter((o) => o.status === 'done').length, failed: obs.filter((o) => o.status === 'failed').length };
   }
 
   get hint(): string {
-    return this.current?.hint ?? '';
+    const s = this.current;
+    return (this.host.quiet ? s?.quietHint : undefined) ?? s?.hint ?? '';
   }
 }
