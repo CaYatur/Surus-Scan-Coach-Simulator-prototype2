@@ -23,6 +23,9 @@ export type Sample = {
   ttc: number | null;
   inJunction: boolean;
   active: boolean;
+  /** Bumper gap and required gap in metres (null when not following). */
+  gap?: number | null;
+  reqGap?: number | null;
 };
 
 export const SAMPLE_HZ = 10;

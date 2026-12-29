@@ -7,6 +7,8 @@ import { BADGES } from '../coach/profiles';
 import type { MapRenderer } from './mapRenderer';
 import type { StyleBaseline } from '../coach/metrics';
 import { sessionJson } from './sessionExport';
+import { fmtGap } from '../coach/following';
+import { NEED_KINDS, NEED_LABEL } from '../coach/scan';
 
 const SEV_COLOR: Record<string, string> = { positive: '#4cd07d', info: '#6aa9ff', minor: '#f5b942', major: '#ff7a45', critical: '#f0544f' };
 
@@ -29,9 +31,11 @@ function styleRows(cur: StyleBaseline, base: StyleBaseline | null): string {
     ['Yanal ivme P90', (b) => b.latP90, 'm/s²', 2],
     ['Sarsıntı (jerk RMS)', (b) => b.jerkRms, 'm/s³', 2],
     ['Direksiyon yön değiştirme (SRR)', (b) => b.srr, '/dk', 1],
-    ['Takip mesafesi (medyan)', (b) => b.headwayMedian, 'sn', 1],
+    ['Takip / gereken mesafe (medyan)', (b) => (b.gapRatio ?? 0) * 100, '%', 0],
+    ['Takip süresi (medyan)', (b) => b.headwayMedian, 'sn', 1],
     ['Tepki süresi', (b) => b.reaction, 'sn', 2],
-    ['Ayna sıklığı', (b) => b.mirrorRate, '/dk', 1],
+    ['Gerektiğinde ayna', (b) => b.scanNeed ?? 0, '%', 0],
+    ['Ayna bakışı (bilgi)', (b) => b.mirrorRate, '/dk', 1],
     ['Sinyal öncesi süre', (b) => b.signalLead, 'sn', 1],
   ];
   return `<table class="tbl"><thead><tr><th>Özellik</th><th>Bu oturum</th><th>Kişisel profil</th><th>Fark</th></tr></thead><tbody>${rows
@@ -53,6 +57,28 @@ function eventList(events: CoachEvent[], filter: Component | 'all'): string {
         `<li><span class="tl-t">${formatTime(e.t)}</span><span class="tl-sev" style="background:${SEV_COLOR[e.severity]}">${SEVERITY_LABEL[e.severity]}</span><span class="tl-c">${COMPONENT_META[e.component].title}</span><span class="tl-m">${esc(e.message)}</span></li>`
     )
     .join('')}</ul>`;
+}
+
+/** Supplementary summary cards (need-based scanning and later additions). */
+function extraCards(d: ReportData): string {
+  const st = d.stats;
+  const cards: string[] = [];
+  const nd = st.needs;
+  if (nd.total || nd.excess || nd.long) {
+    const rows = NEED_KINDS.filter((k) => nd.byKind[k].total).map((k) => ({ label: NEED_LABEL[k], value: Math.round((nd.byKind[k].ok / nd.byKind[k].total) * 100), right: `${nd.byKind[k].ok}/${nd.byKind[k].total}` }));
+    cards.push(`<div class="card"><h3>🪞 Gerektiğinde ayna kontrolü</h3>${barRows(rows)}<p class="muted small">Gereksiz sık bakış: ${nd.excess} · Uzun bakış: ${nd.long}</p></div>`);
+  }
+  const fs = st.follow;
+  if (st.followTime > 0 && Number.isFinite(fs.minRatio)) {
+    cards.push(`<div class="card"><h3>📏 Takip mesafesi</h3><table class="tbl"><tbody>
+      <tr><td>Ortalama mesafe</td><td>${fmtGap(fs.gapSum / st.followTime)} m</td></tr>
+      <tr><td>Ortalama gereken mesafe</td><td>${fmtGap(fs.reqSum / st.followTime)} m</td></tr>
+      <tr><td>En yakın an</td><td>${fmtGap(fs.minGap)} m (gerekli ${fmtGap(fs.minRequired)} m)</td></tr>
+      <tr><td>Gerekenin altında</td><td>${fs.below.toFixed(0)} sn / ${st.followTime.toFixed(0)} sn</td></tr>
+    </tbody></table><p class="muted small">Kural: hızın (km/h) yarısı kadar metre, en az bir araç boyu; ıslak zeminde %50 fazla.</p></div>`);
+  }
+  // @extra-cards
+  return cards.length ? `<div class="grid2">${cards.join('')}</div>` : '';
 }
 
 /** Build the report DOM inside `host`. */
@@ -106,16 +132,17 @@ export function renderReport(host: HTMLElement, d: ReportData, map: MapRenderer,
     <div class="tiles">
       ${statTile('Ortalama hız', `${r.avgKmh.toFixed(0)} km/h`, `maks ${r.maxKmh.toFixed(0)}`)}
       ${statTile('Manevra', String(man), `${st.turns.total} dönüş · ${st.laneChanges.total} şerit`)}
-      ${statTile('Ayna kontrolü', `${d.scan.rate.toFixed(1)}/dk`, `en uzun ara ${d.scan.maxGap.toFixed(0)} sn`)}
+      ${statTile('Ayna kontrolü', st.needs.total ? `${st.needs.ok}/${st.needs.total}` : '—', st.needs.total ? `gereken durumda · %${Math.round((st.needs.ok / st.needs.total) * 100)}` : 'değerlendirilecek durum yok')}
       ${statTile('Omuz kontrolü', String(d.scan.shoulder))}
       ${statTile('Tepki süresi', reaction, st.reactionTimes.length ? `${st.reactionTimes.length} ölçüm` : '')}
       ${statTile('Min. TTC', isFinite(st.minTTC) ? `${st.minTTC.toFixed(1)} sn` : '—', `${st.nearMiss} ramak kala`)}
-      ${statTile('Takip mesafesi', isFinite(st.minHeadway) ? `min ${st.minHeadway.toFixed(1)} sn` : '—')}
+      ${statTile('Takip mesafesi', isFinite(st.follow.minRatio) ? `${fmtGap(st.follow.minGap)} m` : '—', isFinite(st.follow.minRatio) ? `en yakın an · gerekli ${fmtGap(st.follow.minRequired)} m` : '')}
       ${statTile('Işık / DUR', `${st.redLights} kırmızı`, `${st.stopSigns.full}/${st.stopSigns.total} tam duruş`)}
       ${st.highwayTime > 5 ? statTile('Bölünmüş yol', `${(st.highwayDistance / 1000).toFixed(1)} km`, `${st.rightOvertakes} sağdan sollama · ${st.leftLaneHog} sol şerit`) : ''}
       ${st.roundabouts.total ? statTile('Dönel kavşak', `${st.roundabouts.exitSignal}/${st.roundabouts.total}`, 'çıkışta sinyal') : ''}
       ${statTile('Şerit değişimi', `${st.laneChanges.signaled}/${st.laneChanges.total}`, `sinyalli · ${st.solidLine} düz çizgi`)}
     </div>
+    ${extraCards(d)}
     <div class="grid2">
       <div class="card"><h3>🧭 Koç önerileri</h3><ol class="tips">${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></div>
       <div class="card"><h3>💪 Güçlü yönler</h3>${r.strengths.length ? `<ul class="tips">${r.strengths.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : '<p class="muted">Bu oturumda 90+ alan yok — pratik yapmaya devam!</p>'}
@@ -172,7 +199,13 @@ export function renderReport(host: HTMLElement, d: ReportData, map: MapRenderer,
       ],
       { yMin: -8, yMax: 6, xFmt }
     )}</div>
-    <div class="card"><h3>Takip mesafesi (sn)</h3>${lineChart([{ values: ds.filter((s) => s.headway != null).map((s) => ({ x: s.t, y: Math.min(6, s.headway!) })), color: '#ffa726', label: 'Headway' }], { yMin: 0, yMax: 6, xFmt })}</div>`,
+    <div class="card"><h3>Takip mesafesi (m)</h3>${lineChart(
+          [
+            { values: ds.filter((s) => s.gap != null).map((s) => ({ x: s.t, y: s.gap! })), color: '#ffa726', label: 'Mesafe (m)' },
+            { values: ds.filter((s) => s.reqGap != null).map((s) => ({ x: s.t, y: s.reqGap! })), color: '#f0544f', label: 'Gerekli (m)', dashed: true },
+          ],
+          { yMin: 0, xFmt }
+        )}</div>`,
   });
   pages.push(charts);
 

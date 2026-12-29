@@ -249,7 +249,7 @@ export function leadBrakeEvent(title = 'Öndeki araç ani fren yapacak — dikka
   let res = '';
   return {
     title,
-    hint: 'Takip mesafesini (2 sn) koruyun; fren lambalarını görünce hemen tepki verin.',
+    hint: 'Hızınızın yarısı kadar metre takip mesafesi bırakın (50 km/h → 25 m); fren lambalarını görünce hemen tepki verin.',
     voice: 'Trafikte dikkatli ilerleyin',
     start(_h, c) {
       c.data.phase = 0;
@@ -260,9 +260,9 @@ export function leadBrakeEvent(title = 'Öndeki araç ani fren yapacak — dikka
       if (phase === 0) {
         n(c, 'wait', n(c, 'wait') + dt);
         if (p.kmh > 22) {
-          const lead = h.traffic.leadOf(p, 45);
-          if (lead && lead.gap > 8 && lead.gap < 40) {
-            h.traffic.triggerLeadBrake(p, 8, 40);
+          const lead = h.traffic.leadOf(p, 55);
+          if (lead && lead.gap > 8 && lead.gap < 50) {
+            h.traffic.triggerLeadBrake(p, 8, 50);
             h.monitor.startReaction('Öndeki araç ani fren');
             c.data.phase = 1;
             c.data.t1 = 0;
@@ -411,7 +411,7 @@ const noCollision = (fatal = false): Constraint => ({
 });
 const noPedHit = (): Constraint => ({ title: 'Yayaya çarpma yok', ok: (h) => h.monitor.stats.collisions.pedestrian === 0, fatal: true });
 const noSpeeding = (): Constraint => ({ title: 'Hız sınırı ihlali yok', ok: (h) => h.monitor.count('speeding') === 0 });
-const headway = (): Constraint => ({ title: 'Yakın takip yok', ok: (h) => h.monitor.count('tailgating') === 0 && h.monitor.stats.nearMiss === 0 });
+const headway = (): Constraint => ({ title: 'Takip mesafesini koru (hızın yarısı, m)', ok: (h) => h.monitor.count('tailgating') === 0 && h.monitor.stats.nearMiss === 0 });
 const lightsOn = (): Constraint => ({ title: 'Farlar açık', ok: (h) => h.monitor.count('no_headlights') === 0 });
 const comfort = (): Constraint => ({
   title: 'Yolcu konforu (sert fren/gaz/viraj yok)',
@@ -477,7 +477,7 @@ export const MISSIONS: MissionDef[] = [
     conditions: { time: 'noon', weather: 'clear', traffic: 0.5, peds: 0.6 },
     skills: ['Temel kontrol', 'MSM', 'Tepki', 'Park'],
     steps: (h) => [
-      reachSpeed(25, 'Yola çık ve 25 km/h hıza ulaş'),
+      { ...reachSpeed(25, 'Yola çık ve 25 km/h hıza ulaş'), hint: 'Kalkmadan önce dikiz aynasına bakın ({mirrorRear}), sonra gaza kademeli basın ({throttle}).' },
       turn('left', 'Sola dön — Eğitim Bulvarı', { ...lanePoint(h, 10, -46, Math.PI / 2), name: 'Eğitim Bulvarı' }),
       laneChange('left', 'Sol şeride geç (Ayna → Sinyal → Omuz)'),
       laneChange('right', 'Tekrar sağ şeride dön'),
@@ -536,7 +536,7 @@ export const MISSIONS: MissionDef[] = [
       laneChange('right', 'Sağ şeride dön'),
       turn('right', 'Sağa dön — Park Sokak', { ...lanePoint(h, 262, 100, 0), name: 'Park Sokak' }),
     ],
-    constraints: () => [msmAll(), noCollision()],
+    constraints: () => [msmAll(), { title: 'Gereksiz veya uzun ayna bakışı yok', ok: (h) => h.monitor.stats.needs.excess + h.monitor.stats.needs.long === 0 }, noCollision()],
   },
   {
     id: 'parking',
@@ -632,7 +632,7 @@ export const MISSIONS: MissionDef[] = [
     id: 'rush-hour',
     title: 'Yoğun Saat',
     subtitle: 'Takip mesafesi ve ani fren',
-    description: 'Akşam trafiği yoğun. Öndeki araç aniden fren yapacak; takip mesafeni koru ve zamanında tepki ver.',
+    description: 'Akşam trafiği yoğun. Öndeki araç aniden fren yapacak; hızının yarısı kadar metre takip mesafesi bırak ve zamanında tepki ver.',
     map: 'city',
     icon: '🚦',
     difficulty: 3,
@@ -664,7 +664,7 @@ export const MISSIONS: MissionDef[] = [
     id: 'rain',
     title: 'Yağmurlu Yol',
     subtitle: 'Kaygan zemin, uzun duruş',
-    description: 'Yağmurda yol tutuşu azalır; takip mesafesi en az 4 saniye olmalı. Hastaneye güvenle ulaş.',
+    description: 'Yağmurda yol tutuşu azalır; takip mesafesi hızın yarısının 1,5 katı metre olmalı (50 km/h → 37,5 m). Hastaneye güvenle ulaş.',
     map: 'city',
     icon: '🌧️',
     difficulty: 3,

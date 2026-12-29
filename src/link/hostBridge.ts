@@ -214,7 +214,7 @@ export class HostBridge {
   /** Live readout; the score fields are withheld while feedback is off. */
   private telemetry(): LinkTelemetry | null {
     const tele = this.src?.linkTelemetry() ?? null;
-    return tele && !this.feedbackOn ? { ...tele, overall: null, components: null, mirrorRate: 0 } : tele;
+    return tele && !this.feedbackOn ? { ...tele, overall: null, components: null, mirrorRate: 0, scanOk: 0, scanNeed: 0 } : tele;
   }
 
   private sendSnapshot() {

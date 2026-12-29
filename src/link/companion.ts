@@ -32,6 +32,9 @@ const KIND_ICON: Partial<Record<EventKind, string>> = {
   red_light: '🚦',
   yellow_risky: '🚦',
   stopline_over: '🚦',
+  no_mirror_need: '🪞',
+  mirror_excess: '🪞',
+  mirror_long: '🪞',
   stop_rolling: '🛑',
   stop_ignored: '🛑',
   stop_full: '🛑',
@@ -581,7 +584,7 @@ export class Companion {
       return `<div class="cmp-comp"><span>${esc(meta.title)}</span><div class="cmp-bar"><i style="width:${v ?? 0}%;background:${meta.color}"></i></div><b>${v ?? '—'}</b></div>`;
     }).join('');
     u.stats.innerHTML = t
-      ? `<span>📍 ${t.km.toFixed(1)} km</span><span>🪞 ${t.mirrorRate.toFixed(1)} ayna/dk</span><span>🕑 ${mmss(t.t)}</span>`
+      ? `<span>📍 ${t.km.toFixed(1)} km</span><span>🪞 ${t.scanNeed != null ? (t.scanNeed ? `${t.scanOk ?? 0}/${t.scanNeed} kontrol` : '— kontrol') : `${t.mirrorRate.toFixed(1)} ayna/dk`}</span><span>🕑 ${mmss(t.t)}</span>`
       : '';
   }
 

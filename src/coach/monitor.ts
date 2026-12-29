@@ -4,7 +4,8 @@ import type { RoadNetwork, RoadQuery, RoadNode, Dir4, Lane } from '../world/road
 import type { SignalController } from '../traffic/signals';
 import type { AICar } from '../traffic/aiTraffic';
 import type { Pedestrian } from '../traffic/pedestrians';
-import { ScanTracker } from './scan';
+import { ScanTracker, emptyNeeds, NEED_LABEL, NEED_WINDOW, LOOSE_REMINDER, type GlanceKind, type NeedKind, type NeedStats } from './scan';
+import { CRITICAL_RATIO, FOLLOW_MIN_KMH, emptyFollow, followRange, gapText, requiredGap, type FollowStats } from './following';
 import { EVENT_META, type CoachEvent, type EventKind, type Severity } from './types';
 
 export type MonitorFrame = {
@@ -91,6 +92,8 @@ export type MonitorStats = {
   laneKeepN: number;
   zones: Record<string, ZoneStat>;
   emergency: { total: number; yielded: number };
+  follow: FollowStats;
+  needs: NeedStats;
 };
 
 export function emptyStats(): MonitorStats {
@@ -143,8 +146,12 @@ export function emptyStats(): MonitorStats {
     laneKeepN: 0,
     zones: {},
     emergency: { total: 0, yielded: 0 },
+    follow: emptyFollow(),
+    needs: emptyNeeds(),
   };
 }
+
+const ANY_MIRROR: GlanceKind[] = ['mirrorRear', 'mirrorL', 'mirrorR'];
 
 /** Sensitive zones get a tighter speed tolerance and stronger feedback. */
 const SENSITIVE = new Set(['school', 'hospital', 'market']);
@@ -187,6 +194,7 @@ type LaneTrack = {
   shoulder: boolean;
   solid: boolean;
   lead: number;
+  overtake: boolean;
 };
 
 /** Watches the drive every frame and turns it into coaching events + statistics. */
@@ -237,16 +245,38 @@ export class DrivingMonitor {
   private relPos = new Map<number, number>();
   private emergencySeen = new Map<number, { t: number; ok: boolean; judged: boolean; closeT: number }>();
   private zoneKey: string | null = null;
+  // need-based scanning state
+  private stillT = 0;
+  private armedStart = false;
+  private brakeT = 0;
+  private brakeKmh = 0;
+  private brakeOk = false;
+  private lastNeed: Partial<Record<NeedKind, number>> = {};
+  private offLaneT = 0;
+  private lastLeadT = -99;
+  private needNode: RoadNode | null = null;
+  private startT = -1;
+  /** Occasion currently approaching (HUD hint), null when none. */
+  needHint: { kind: NeedKind; done: boolean } | null = null;
 
   constructor(net: RoadNetwork, signals: SignalController | null) {
     this.net = net;
     this.signals = signals;
+    this.stats.needs = this.scan.needs;
   }
 
   reset() {
     this.events = [];
     this.stats = emptyStats();
     this.scan.reset();
+    this.stats.needs = this.scan.needs;
+    this.stillT = this.brakeT = this.offLaneT = 0;
+    this.armedStart = false;
+    this.lastNeed = {};
+    this.lastLeadT = -99;
+    this.needNode = null;
+    this.startT = -1;
+    this.needHint = null;
     this.cool.clear();
     this.t = 0;
     this.lk = null;
@@ -353,6 +383,7 @@ export class DrivingMonitor {
     this.trackDynamics(f);
     this.trackFollowing(f);
     this.trackPedestrians(f);
+    this.trackNeeds(f);
     this.trackAttention(f);
     this.trackReaction(f);
     this.lastQ = f.q;
@@ -396,7 +427,7 @@ export class DrivingMonitor {
     const lanesInDir = e.spec.lanes;
     if (!this.lk || this.lk.edge !== e.id || this.lk.dir !== q.travelDir) {
       if (!this.lk || this.lk.edge !== e.id) this.edgeEnterT = f.t;
-      this.lk = { edge: e.id, dir: q.travelDir, committed: q.laneIndex, cand: -1, candT: 0, side: 'left', sig: 'none', mirror: false, shoulder: false, solid: false, lead: -1 };
+      this.lk = { edge: e.id, dir: q.travelDir, committed: q.laneIndex, cand: -1, candT: 0, side: 'left', sig: 'none', mirror: false, shoulder: false, solid: false, lead: -1, overtake: false };
       return;
     }
     const lk = this.lk;
@@ -440,6 +471,7 @@ export class DrivingMonitor {
       const from = lanes[lk.committed];
       lk.solid = !!from && sLane >= from.solidFromS - 1;
       lk.lead = this.signalState.side === side ? f.t - this.signalState.since : -1;
+      lk.overtake = side === 'left' && f.t - this.lastLeadT < 3;
     }
     // Confirm only when the car is clearly established in the new lane
     const held = f.t - lk.candT;
@@ -458,6 +490,7 @@ export class DrivingMonitor {
     const sig = lk.sig;
     if (sig === 'ok' || sig === 'late') lc.signaled++;
     if (lk.mirror) lc.mirror++;
+    this.scan.occasion(lk.overtake ? 'overtake' : 'lane', lk.mirror, f.t);
     if (lk.shoulder) lc.shoulder++;
     const sideTr = side === 'left' ? 'sola' : 'sağa';
     if (lk.solid) {
@@ -578,6 +611,12 @@ export class DrivingMonitor {
       // A plain corner (two arms) is the road bending — no turn-signal rule applies
       if (j.node.armCount <= 2) return;
       const exitHeading = q.travelDir === 1 ? q.edge.heading : q.edge.heading + Math.PI;
+      const fromEdge = j.node.arms[j.arm];
+      const fromCtl = j.node.control[j.arm] ?? 'none';
+      if (fromEdge && (fromCtl === 'yield' || fromCtl === 'stop') && q.edge.spec.rank > fromEdge.spec.rank) {
+        // joining the main road from a side road
+        this.scan.occasion('merge', j.mirrorL || j.mirrorR || this.scan.checked(['mirrorRear', 'mirrorL', 'mirrorR'], f.t, NEED_WINDOW.merge), f.t);
+      }
       const dh = angleDiff(exitHeading, j.heading);
       if (Math.abs(dh) < 0.5 || Math.abs(dh) > 2.6) return; // straight or U-turn
       const side: 'left' | 'right' = dh > 0 ? 'left' : 'right';
@@ -590,6 +629,7 @@ export class DrivingMonitor {
       else if (j.signalSide !== side) this.emit('wrong_signal', f.x, f.z, `${sideTr} dönüşte ters sinyal`);
       else if (!signaled) this.emit('late_signal', f.x, f.z, 'Dönüş sinyali geç verildi (kavşaktan ~30 m önce verin)');
       const mirror = side === 'left' ? j.mirrorL : j.mirrorR;
+      this.scan.occasion('turn', mirror, f.t);
       if (mirror) tn.mirror++;
       else this.emit('no_mirror_turn', f.x, f.z, `${sideTr} dönmeden önce ${side === 'left' ? 'sol' : 'sağ'} ayna kontrolü yapılmadı`);
       if (j.lanesInDir >= 2 && j.laneIndex >= 0) {
@@ -931,21 +971,39 @@ export class DrivingMonitor {
   private trackFollowing(f: MonitorFrame) {
     const st = this.stats;
     const lead = f.lead;
-    if (!lead || f.kmh < 15 || lead.gap > 60) {
+    const required = requiredGap(f.kmh, f.length, f.wet);
+    if (!lead || f.kmh < FOLLOW_MIN_KMH || lead.gap > followRange(required)) {
       this.tailT = 0;
       return;
     }
+    const gap = Math.max(0, lead.gap);
     const v = Math.abs(f.speed);
     const headway = lead.gap / Math.max(0.1, v);
+    if (gap < required * 1.5) this.lastLeadT = f.t;
     st.followTime += f.dt;
+    // Legacy time-headway fields stay filled for exports and older consumers
     st.minHeadway = Math.min(st.minHeadway, headway);
     if (headway < 2) st.headwayBelow2 += f.dt;
     if (headway < 1) st.headwayBelow1 += f.dt;
-    const limit = f.wet ? 2.0 : 1.2;
-    if (headway < limit) {
+    const fs = st.follow;
+    const ratio = gap / required;
+    fs.gapSum += gap * f.dt;
+    fs.reqSum += required * f.dt;
+    if (ratio < fs.minRatio) {
+      fs.minRatio = ratio;
+      fs.minGap = gap;
+      fs.minRequired = required;
+    }
+    if (ratio < 1) fs.below += f.dt;
+    if (ratio < CRITICAL_RATIO) fs.critical += f.dt;
+    if (ratio < 1) {
       this.tailT += f.dt;
-      if (this.tailT > 3) this.emit('tailgating', f.x, f.z, `Takip mesafesi ${headway.toFixed(1)} sn — en az ${f.wet ? 4 : 2} sn olmalı`, headway, headway < 0.7 ? 'major' : 'minor', 'tail', 12);
+      if (this.tailT > 3) {
+        const rule = f.wet ? 'ıslak zeminde hızın yarısı + %50' : 'hızın yarısı kadar metre, en az bir araç boyu';
+        this.emit('tailgating', f.x, f.z, `Takip mesafesi ${gapText(gap, required)} (${rule})`, gap, ratio < CRITICAL_RATIO ? 'major' : 'minor', 'tail', 12);
+      }
     } else this.tailT = 0;
+    if (f.kmh < 15 || lead.gap > Math.max(60, required)) return;
     if (lead.relSpeed > 0.5) {
       const ttc = lead.gap / lead.relSpeed;
       st.minTTC = Math.min(st.minTTC, ttc);
@@ -981,9 +1039,91 @@ export class DrivingMonitor {
     }
   }
 
+  // ———————————————————————— need-based scanning ————————————————————————
+
+  private need(f: MonitorFrame, kind: NeedKind, ok: boolean, cooldown: number, msg: string) {
+    if (f.t - (this.lastNeed[kind] ?? -999) < cooldown) return;
+    this.lastNeed[kind] = f.t;
+    this.scan.occasion(kind, ok, f.t);
+    if (!ok) this.emit('no_mirror_need', f.x, f.z, `${NEED_LABEL[kind]}: ${msg}`, undefined, undefined, 'need-' + kind, 20);
+  }
+
+  private trackNeeds(f: MonitorFrame) {
+    const q = f.q;
+    if (this.startT < 0) this.startT = f.t;
+    let hint: { kind: NeedKind; done: boolean } | null = null;
+    const inReaction = !!this.reaction || f.t - this.reactionEndT < 4 || f.t - this.lastImpactT < 3;
+
+    // Starting off after standing still
+    if (f.kmh < 1.5) {
+      this.stillT += f.dt;
+      if (this.stillT > 1.5) this.armedStart = true;
+    } else this.stillT = 0;
+    if (this.armedStart) {
+      const ok = this.scan.checked(ANY_MIRROR, f.t, NEED_WINDOW.start);
+      if (f.kmh > 6 && f.speed > 0) {
+        this.armedStart = false;
+        this.need(f, 'start', ok, 15, 'kalkmadan önce dikiz aynasına bakın');
+      } else if (f.speed < -0.5) this.armedStart = false;
+      else hint = { kind: 'start', done: ok };
+    }
+
+    // Deliberate braking / slowing down (not an emergency reaction)
+    if (f.brake > 0.15 && f.speed > 0) {
+      if (this.brakeT === 0) {
+        this.brakeKmh = f.kmh;
+        this.brakeOk = this.scan.checked(ANY_MIRROR, f.t, NEED_WINDOW.brake);
+      }
+      this.brakeT += f.dt;
+      if (this.brakeT > 0.5 && this.brakeKmh > 25 && !inReaction) {
+        this.brakeKmh = 0;
+        // one occasion per slowdown; a just-judged junction approach covers the same moment
+        if (f.t - (this.lastNeed.junction ?? -999) > 8) this.need(f, 'brake', this.brakeOk, 20, 'yavaşlamadan önce dikiz aynasına bakın');
+        else this.scan.justify(f.t);
+      }
+    } else this.brakeT = 0;
+
+    // Merging from the kerb, shoulder or a car park into a travel lane
+    if (q.kind === 'parking' || q.kind === 'shoulder' || q.kind === 'lot') this.offLaneT += f.dt;
+    else if (q.kind === 'road' && q.laneIndex >= 0) {
+      if (this.offLaneT > 1 && f.speed > 0.5) this.need(f, 'merge', this.scan.checked(ANY_MIRROR, f.t, NEED_WINDOW.merge), 15, 'trafiğe katılmadan önce aynaya bakın');
+      this.offLaneT = 0;
+    }
+
+    // Junction approach: judged once, ~25 m before the stop line
+    const a = this.approach;
+    if (a && !a.passed && q.kind === 'road' && q.edge && a.node.kind !== 'bend' && a.node.armCount >= 3) {
+      const stopEdge = q.travelDir === 1 ? a.lane.stopS : q.edge.length - a.lane.stopS;
+      const dist = (stopEdge - q.along) * q.travelDir;
+      const ctl = a.node.control[a.arm] ?? 'none';
+      const relevant = ctl !== 'none' || f.signal !== 'none' || a.lane.edge.length > 90;
+      if (relevant && this.needNode !== a.node && dist < 70) {
+        const ok = this.scan.checked(ANY_MIRROR, f.t, NEED_WINDOW.junction);
+        if (dist < 25 && dist > 5 && f.kmh > 15) {
+          this.needNode = a.node;
+          if (f.t - (this.lastNeed.brake ?? -999) > 8) this.need(f, 'junction', ok, 25, 'kavşağa yaklaşırken dikiz aynasını kontrol edin');
+          else this.scan.justify(f.t);
+        } else if (dist >= 25 && f.kmh > 15) hint = { kind: 'junction', done: ok };
+      }
+      // looking around near a controlled junction is always justified
+      if (dist < 40 && ctl !== 'none') this.scan.justify(f.t, 6, 2);
+    }
+    if (f.signal !== 'none') {
+      this.scan.justify(f.t, 8, 2);
+      const side: GlanceKind = f.signal === 'left' ? 'mirrorL' : 'mirrorR';
+      if (!this.signalState.maneuverDone && !hint) hint = { kind: 'lane', done: this.scan.checked([side, 'mirrorRear'], f.t, 6) };
+    }
+    if (f.emergency || this.junction) this.scan.justify(f.t, 6, 2);
+    this.needHint = hint;
+
+    if (this.scan.longGlance(f.t, f.kmh > 15)) this.emit('mirror_long', f.x, f.z, 'Aynaya çok uzun baktınız — kısa bir bakış yeter, gözünüz yolda olsun', undefined, undefined, 'mlong', 15);
+    if (this.scan.excess(f.t)) this.emit('mirror_excess', f.x, f.z, 'Gereksiz sık ayna kontrolü — aynaya manevra, yavaşlama ve kavşak öncesinde bakın', undefined, undefined, 'mexcess', 45);
+  }
+
   private trackAttention(f: MonitorFrame) {
-    if (f.kmh > 20 && this.scan.secondsSinceAny(f.t) > 28 && f.t > 30) {
-      this.emit('mirror_neglect', f.x, f.z, 'Uzun süredir aynalara bakmadınız (5–8 sn\'de bir dikiz)', undefined, undefined, 'neglect', 30);
+    // Only a loose, unscored reminder after a very long stretch without any check
+    if (f.kmh > 20 && this.scan.secondsSinceAny(f.t) > LOOSE_REMINDER && f.t - this.startT > LOOSE_REMINDER) {
+      this.emit('mirror_neglect', f.x, f.z, 'Çok uzun süredir arkayı kontrol etmediniz — kısa bir dikiz bakışı atın', undefined, undefined, 'neglect', LOOSE_REMINDER);
     }
     if (f.kmh > 10 && f.idleSec > 5) {
       if ((this.cool.get('idle') ?? -99) < f.t - 15) this.stats.idleGaps++;

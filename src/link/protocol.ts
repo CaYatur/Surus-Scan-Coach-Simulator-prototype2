@@ -36,6 +36,9 @@ export type LinkTelemetry = {
   t: number;
   km: number;
   mirrorRate: number;
+  /** Need-based checks (optional: older hosts only send mirrorRate). */
+  scanOk?: number;
+  scanNeed?: number;
 };
 
 export type LinkReport = {

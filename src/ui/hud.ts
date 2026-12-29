@@ -5,6 +5,7 @@ import { COMPONENTS, COMPONENT_META, type CoachEvent, type Component } from '../
 import type { ObjectiveView } from '../missions/mission';
 import type { NavInstruction } from '../missions/navigator';
 import type { HudMode } from '../core/settings';
+import { fmtGap, followState } from '../coach/following';
 
 const SEV_ICON: Record<string, string> = { positive: '✓', info: 'i', minor: '!', major: '!!', critical: '✖' };
 
@@ -16,7 +17,7 @@ const ARROW_SVG: Record<string, string> = {
   '': '<svg viewBox="0 0 48 48"><circle cx="24" cy="20" r="8" fill="currentColor"/><path d="M24 44 12 24h24z" fill="currentColor"/></svg>',
 };
 
-export type ScanView = { mirrorL: number; mirrorR: number; mirrorRear: number; shoulderL: number; shoulderR: number; sinceAny: number; glance: string };
+export type ScanView = { mirrorL: number; mirrorR: number; mirrorRear: number; shoulderL: number; shoulderR: number; sinceAny: number; glance: string; need?: { label: string; done: boolean } | null };
 
 /** In-drive heads-up display (DOM). */
 export class Hud {
@@ -165,15 +166,16 @@ export class Hud {
     if (this.hintBar.innerHTML !== html) this.hintBar.innerHTML = html;
   }
 
-  setHeadway(sec: number | null, wet: boolean) {
-    if (sec == null || sec > 6) {
+  /** Following gap in metres against the required gap. */
+  setHeadway(gap: number | null, need: number | null) {
+    if (gap == null || need == null) {
       this.headway.classList.add('hidden');
       return;
     }
-    const need = wet ? 4 : 2;
-    const tone = sec < need * 0.5 ? 'bad' : sec < need ? 'warn' : 'good';
+    const tone = followState(gap, need);
+    const span = need * 1.5;
     this.headway.className = `headway panel ${tone}`;
-    this.headway.innerHTML = `<span>Takip</span><b>${sec.toFixed(1)} sn</b><div class="hw-bar"><i style="width:${Math.min(100, (sec / (need * 1.5)) * 100)}%"></i><em style="left:${(need / (need * 1.5)) * 100}%"></em></div>`;
+    this.headway.innerHTML = `<span>Takip</span><b>${fmtGap(Math.max(0, gap))} m</b><small>gerekli ${fmtGap(need)} m</small><div class="hw-bar"><i style="width:${Math.max(0, Math.min(100, (gap / span) * 100))}%"></i><em style="left:${(need / span) * 100}%"></em></div>`;
   }
 
   setNav(n: NavInstruction | null) {
@@ -277,10 +279,10 @@ export class Hud {
       part.style.fillOpacity = String(0.12 + a * 0.75);
       part.classList.toggle('now', s.glance === k);
     }
-    const since = s.sinceAny;
-    const tone = since < 10 ? 'good' : since < 20 ? 'warn' : 'bad';
+    const tone = s.need ? (s.need.done ? 'good' : 'warn') : '';
+    const label = s.need ? (s.need.done ? `${s.need.label}: ayna ✓` : `${s.need.label}: aynaya bak`) : 'Ayna: gerektiğinde bak';
     const cap = (a: Parameters<typeof promptPlain>[0]) => promptPlain(a);
-    this.scanText.innerHTML = `<span class="${tone}">Son ayna: ${since > 900 ? '—' : Math.round(since) + ' sn'}</span><small>${esc(cap('mirrorL'))} sol · ${esc(cap('mirrorRear'))} dikiz · ${esc(cap('mirrorR'))} sağ</small>`;
+    this.scanText.innerHTML = `<span class="${tone}">${esc(label)}</span><small>${esc(cap('mirrorL'))} sol · ${esc(cap('mirrorRear'))} dikiz · ${esc(cap('mirrorR'))} sağ</small>`;
   }
 
   crash(strength: number) {

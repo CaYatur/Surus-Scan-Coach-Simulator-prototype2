@@ -134,6 +134,13 @@ export const SUMMARY_COLUMNS = [
   'red_lights',
   'overall_score',
   'mission_success',
+  'need_scan_occasions',
+  'need_scan_rate',
+  'excess_glances',
+  'long_glances',
+  'follow_below_required_s',
+  'min_gap_m',
+  'min_gap_required_m',
 ] as const;
 
 export type SummaryRow = Record<(typeof SUMMARY_COLUMNS)[number], string | number>;
@@ -146,6 +153,8 @@ const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
  * - max_mirror_gap_s: longest interval without any mirror check while moving
  * - near_miss_ttc_count / min_ttc_s: time-to-collision near misses (< 1.6 s) and the minimum TTC
  * - speeding_time_s: time above the limit beyond the tolerance
+ * - need_scan_rate: share of all occasions (start, braking, manoeuvres, merging, junctions) with the right check
+ * - follow_below_required_s / min_gap_m: following below the required gap (km/h ÷ 2 metres)
  */
 export function summaryRow(inp: SummaryInput): SummaryRow {
   const st = inp.stats;
@@ -171,6 +180,13 @@ export function summaryRow(inp: SummaryInput): SummaryRow {
     red_lights: st.redLights,
     overall_score: inp.overall,
     mission_success: inp.missionSuccess == null ? '' : inp.missionSuccess ? 1 : 0,
+    need_scan_occasions: st.needs.total,
+    need_scan_rate: st.needs.total ? round(st.needs.ok / st.needs.total, 3) : '',
+    excess_glances: st.needs.excess,
+    long_glances: st.needs.long,
+    follow_below_required_s: round(st.follow.below, 1),
+    min_gap_m: Number.isFinite(st.follow.minRatio) ? round(st.follow.minGap, 1) : '',
+    min_gap_required_m: Number.isFinite(st.follow.minRatio) ? round(st.follow.minRequired, 1) : '',
   };
 }
 
@@ -180,7 +196,7 @@ function csvCell(v: string | number): string {
 }
 
 export function summaryCsv(rows: SummaryRow[]): string {
-  return [SUMMARY_COLUMNS.join(','), ...rows.map((r) => SUMMARY_COLUMNS.map((c) => csvCell(r[c])).join(','))].join('\n');
+  return [SUMMARY_COLUMNS.join(','), ...rows.map((r) => SUMMARY_COLUMNS.map((c) => csvCell(r[c] ?? '')).join(','))].join('\n');
 }
 
 /** Every summary row of this browser, so lost/blocked downloads can be recovered from Settings. */

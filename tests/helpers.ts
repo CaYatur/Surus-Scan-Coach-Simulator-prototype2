@@ -23,6 +23,10 @@ export type Step = {
   reached?: MonitorFrame['reached'];
   lead?: MonitorFrame['lead'];
   kmh?: number;
+  wet?: boolean;
+  brake?: number;
+  horn?: boolean;
+  cars?: MonitorFrame['cars'];
 };
 
 /**
@@ -64,8 +68,8 @@ export function drive(mon: DrivingMonitor, seconds: number, plan: (t: number) =>
       signal: st.signal ?? 'none',
       lights: false,
       night: false,
-      wet: false,
-      brake: 0,
+      wet: st.wet ?? false,
+      brake: st.brake ?? 0,
       throttle: 0.3,
       active: true,
       idleSec: 0,
@@ -75,8 +79,8 @@ export function drive(mon: DrivingMonitor, seconds: number, plan: (t: number) =>
       width: 1.8,
       lead: st.lead ?? null,
       peds: [],
-      cars: [],
-      horn: false,
+      cars: st.cars ?? [],
+      horn: st.horn ?? false,
       emergency: null,
     };
     mon.update(frame);

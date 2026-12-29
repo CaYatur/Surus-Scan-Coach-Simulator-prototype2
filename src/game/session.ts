@@ -27,6 +27,8 @@ import type { Contact } from '../world/colliders';
 import type { AICar, PlayerInfo } from '../traffic/aiTraffic';
 import type { LinkTelemetry } from '../link/protocol';
 import { experiment, newSeed, type SessionMeta } from '../coach/experiment';
+import { FOLLOW_MIN_KMH, LEAD_SEARCH_M, fmtGap, followRange, requiredGap } from '../coach/following';
+import { NEED_LABEL } from '../coach/scan';
 
 export type SessionConfig = {
   mapId: 'training' | 'city';
@@ -553,7 +555,7 @@ export class Session implements MissionHost {
     this.checkPedestrianHits();
 
     // ——— Coaching ———
-    const lead = b.traffic.leadOf(this.playerInfo, 70);
+    const lead = b.traffic.leadOf(this.playerInfo, LEAD_SEARCH_M);
     const glanceTarget = this.rig.reached;
     this.monitor.update({
       t: this.elapsed,
@@ -585,8 +587,10 @@ export class Session implements MissionHost {
       horn: inp.horn,
       emergency: b.traffic.emergencyNear(this.playerInfo, 90),
     });
-    const headway = lead && this.dyn.kmh > 10 ? lead.gap / Math.max(0.1, Math.abs(this.dyn.speed)) : null;
-    const ttc = lead && lead.relSpeed > 0.3 ? lead.gap / lead.relSpeed : null;
+    const reqGap = requiredGap(this.dyn.kmh, this.car.dims.length, b.env.wetness > 0.5);
+    const following = !!lead && this.dyn.kmh >= FOLLOW_MIN_KMH && lead.gap <= followRange(reqGap);
+    const headway = following ? lead!.gap / Math.max(0.1, Math.abs(this.dyn.speed)) : null;
+    const ttc = lead && lead.gap <= Math.max(70, reqGap) && lead.relSpeed > 0.3 ? lead.gap / lead.relSpeed : null;
     this.telemetry.update(dt, this.dyn.speed, () => ({
       t: this.elapsed - this.segStart,
       x: this.dyn.x,
@@ -612,6 +616,8 @@ export class Session implements MissionHost {
       ttc,
       inJunction: q.kind === 'junction',
       active: inp.active,
+      gap: following ? Math.max(0, lead!.gap) : null,
+      reqGap: following ? reqGap : null,
     }));
     this.trailTimer -= dt;
     if (this.trailTimer <= 0) {
@@ -905,14 +911,14 @@ export class Session implements MissionHost {
       });
       hud.setHints(this.hintLine());
       const last = this.telemetry.last();
-      hud.setHeadway(last?.headway ?? null, b.env.wetness > 0.5);
+      hud.setHeadway(last?.gap ?? null, last?.reqGap ?? null);
       hud.setNav(b.nav.instruction);
       const scan = this.monitor.scan;
       const ago = (k: 'mirrorL' | 'mirrorR' | 'mirrorRear' | 'shoulderL' | 'shoulderR') => {
         for (let i = scan.glances.length - 1; i >= 0; i--) if (scan.glances[i].kind === k || scan.glances[i].kind === 'generic') return this.elapsed - scan.glances[i].end;
         return 999;
       };
-      hud.setScan({ mirrorL: ago('mirrorL'), mirrorR: ago('mirrorR'), mirrorRear: ago('mirrorRear'), shoulderL: ago('shoulderL'), shoulderR: ago('shoulderR'), sinceAny: scan.secondsSinceAny(this.elapsed), glance });
+      hud.setScan({ mirrorL: ago('mirrorL'), mirrorR: ago('mirrorR'), mirrorRear: ago('mirrorRear'), shoulderL: ago('shoulderL'), shoulderR: ago('shoulderR'), sinceAny: scan.secondsSinceAny(this.elapsed), glance, need: this.monitor.needHint ? { label: this.monitor.needHint.kind === 'lane' ? 'Manevra' : NEED_LABEL[this.monitor.needHint.kind], done: this.monitor.needHint.done } : null });
       const segT = this.elapsed - this.segStart;
       if (this.runner) {
         const r = this.runner;
@@ -930,7 +936,7 @@ export class Session implements MissionHost {
         );
       }
       hud.meter(this.meterState?.label ?? null, this.meterState?.v ?? 0);
-      hud.setStats(segT, this.monitor.stats.distance, this.quiet ? '' : `${this.monitor.scan.rate().toFixed(1)} ayna/dk`);
+      hud.setStats(segT, this.monitor.stats.distance, this.quiet || !this.monitor.stats.needs.total ? '' : `🪞 ${this.monitor.stats.needs.ok}/${this.monitor.stats.needs.total} kontrol`);
       if (this.fpsN > 0 && s.showFps) hud.setFps(this.fpsN / this.fpsAcc);
       else hud.setFps(null);
       if (this.fpsAcc > 1) {
@@ -1027,8 +1033,8 @@ export class Session implements MissionHost {
         keyStats: [
           { label: 'Ortalama hız', value: `${res.avgKmh.toFixed(0)} km/h` },
           { label: 'Maks hız', value: `${res.maxKmh.toFixed(0)} km/h` },
-          { label: 'Ayna sıklığı', value: `${this.monitor.scan.rate().toFixed(1)} /dk` },
-          { label: 'En uzun ayna arası', value: `${this.monitor.scan.maxGap.toFixed(0)} sn` },
+          { label: 'Gerektiğinde ayna', value: st.needs.total ? `${st.needs.ok}/${st.needs.total}` : '—' },
+          { label: 'En yakın takip', value: Number.isFinite(st.follow.minRatio) ? `${fmtGap(st.follow.minGap)} m (gerekli ${fmtGap(st.follow.minRequired)} m)` : '—' },
           { label: 'Omuz kontrolü', value: String(this.monitor.scan.count('shoulderL') + this.monitor.scan.count('shoulderR')) },
           { label: 'Manevra', value: String(man) },
           { label: 'Risk', value: res.risk },
@@ -1102,6 +1108,8 @@ export class Session implements MissionHost {
       t: Math.round(this.elapsed - this.segStart),
       km: Math.round(this.monitor.stats.distance / 100) / 10,
       mirrorRate: Math.round(this.monitor.scan.rate() * 10) / 10,
+      scanOk: this.monitor.stats.needs.ok,
+      scanNeed: this.monitor.stats.needs.total,
     };
   }
 
