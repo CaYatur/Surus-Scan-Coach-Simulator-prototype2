@@ -1,4 +1,5 @@
 import './style.css';
+import './ui/theme';
 import { actionsFor } from './input/bindings';
 import * as THREE from 'three';
 import { settings, qualityProfile, detectQuality, type QualityLevel } from './core/settings';

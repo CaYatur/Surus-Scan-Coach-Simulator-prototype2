@@ -1,3 +1,4 @@
+import { drawGlyphIcon } from './icons';
 import { ARM_VEC, DIRS, type RoadNetwork } from '../world/roadNetwork';
 import type { Landmark } from '../world/mapDefs';
 
@@ -242,10 +243,7 @@ export class MapRenderer {
     for (const lm of this.landmarks) {
       g.save();
       g.translate(X(lm.x), Z(lm.z));
-      g.font = `${16 * px}px system-ui, "Segoe UI Emoji", sans-serif`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(lm.icon, 0, 0);
+      drawGlyphIcon(g, lm.icon, 15 * px);
       g.restore();
     }
     if (d.markers) {

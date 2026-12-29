@@ -361,7 +361,7 @@ export class Companion {
 
     const conn = el('div', { class: 'cmp-conn' }, [el('i'), el('span', { text: 'Bağlı değil' })]);
     const top = el('header', { class: 'cmp-top' }, [
-      el('div', { class: 'cmp-brand', html: '<span class="cmp-logo">◎</span><div><b>CANLI KOÇ</b><small>Sürüş Koçu · ikinci ekran</small></div>' }),
+      el('div', { class: 'cmp-brand', html: '<span class="cmp-logo">◎</span><div><b>Canlı Koç</b><small>Sürüş Koçu · ikinci ekran</small></div>' }),
       conn,
     ]);
 

@@ -1,3 +1,4 @@
+import { iconize, stripGlyphs } from './icons';
 import { download, el, esc, scoreColor } from './dom';
 import { barRows, lineChart, radarSvg, scoreRing, stars } from './charts';
 import { COMPONENTS, COMPONENT_META, SEVERITY_LABEL, type CoachEvent, type Component } from '../coach/types';
@@ -370,6 +371,7 @@ function standaloneHtml(host: HTMLElement, title: string): string {
     })
     .join('\n');
   const clone = host.cloneNode(true) as HTMLElement;
+  iconize(clone);
   clone.querySelectorAll('.page').forEach((p) => p.classList.remove('hidden'));
   clone.querySelector('.rp-actions')?.remove();
   clone.querySelector('.tabs')?.remove();
@@ -382,7 +384,7 @@ function standaloneHtml(host: HTMLElement, title: string): string {
       c.replaceWith(img);
     }
   });
-  return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(title)} — Sürüş Koçu</title><style>${css}\nbody{overflow:auto;background:#0d1117}.report-doc{max-width:1100px;margin:24px auto;padding:24px}</style></head><body><div class="report-doc overlay-panel">${clone.innerHTML}</div><script>document.addEventListener('click',function(e){var t=e.target;if(!t.closest)return;var foldBtn=t.closest('.detail-toggle');if(foldBtn){var fold=foldBtn.closest('.detail-fold');var open=fold.classList.toggle('open');foldBtn.setAttribute('aria-expanded',open?'true':'false');return;}var row=t.closest('.metric-row');if(!row)return;var open=row.classList.toggle('open');row.setAttribute('aria-expanded',open?'true':'false');});</script></body></html>`;
+  return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(stripGlyphs(title))} — Sürüş Koçu</title><style>${css}\nbody{overflow:auto;background:#111315}.report-doc{max-width:1100px;margin:24px auto;padding:0 0 8px}</style></head><body><div class="report-doc overlay-panel">${clone.innerHTML}</div><script>document.addEventListener('click',function(e){var t=e.target;if(!t.closest)return;var foldBtn=t.closest('.detail-toggle');if(foldBtn){var fold=foldBtn.closest('.detail-fold');var open=fold.classList.toggle('open');foldBtn.setAttribute('aria-expanded',open?'true':'false');return;}var row=t.closest('.metric-row');if(!row)return;var open=row.classList.toggle('open');row.setAttribute('aria-expanded',open?'true':'false');});</script></body></html>`;
 }
 
 export { scoreColor };

@@ -217,7 +217,7 @@ export class Screens {
     };
     const hero = el('div', {
       class: 'hero',
-      html: `<div class="logo"><span class="logo-mark">◎</span><div><h1>SÜRÜŞ KOÇU</h1><p>Scan Coach Simülatörü · tarama, kural ve güvenli sürüş eğitimi</p></div></div>`,
+      html: `<div class="logo"><span class="logo-mark">◎</span><div><h1>Sürüş Koçu</h1><p>Scan Coach Simülatörü · tarama, kural ve güvenli sürüş eğitimi</p></div></div>`,
     });
     const tiles = el('div', { class: 'menu-tiles' }, [
       tile('🚗', 'Serbest Sürüş', 'Şehirde dolaş, istediğin görevi seç', () => this.show('free'), 'primary'),

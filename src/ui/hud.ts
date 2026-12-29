@@ -167,8 +167,12 @@ export class Hud {
   }
 
   /** Bottom hint line (built from the current key bindings). */
+  private lastHints = '';
   setHints(html: string) {
-    if (this.hintBar.innerHTML !== html) this.hintBar.innerHTML = html;
+    if (this.lastHints !== html) {
+      this.lastHints = html;
+      this.hintBar.innerHTML = html;
+    }
   }
 
   /** Following gap in metres against the required gap. */
