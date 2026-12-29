@@ -2,13 +2,15 @@
 
 export type EgoState = { x: number; z: number; heading: number; speed: number; length: number; width: number; /** Path curvature 1/m, + = left. */ curvature: number; grip: number };
 export type Obstacle = { x: number; z: number; vx: number; vz: number; length: number; width: number; heading: number; kind: 'vehicle' | 'pedestrian' };
-export type Threat = { kind: Obstacle['kind']; gap: number; closing: number; ttc: number; decel: number };
+export type Threat = { kind: Obstacle['kind']; gap: number; closing: number; ttc: number; decel: number; /** Oncoming vehicle: needs a longer confirmation before braking. */ oncoming?: boolean };
 export type AssistLevel = 'none' | 'warn' | 'brake';
 export type AssistLog = { t: number; level: 'warn' | 'brake'; target: Obstacle['kind']; kmh: number; gap: number; ttc: number };
 
 export const ASSIST_MIN_KMH = 8;
 export const FCW_TTC = 2.6;
 export const AEB_TTC = 1.2;
+/** Confirmation time (s) before braking for oncoming traffic, so a short wobble is ignored. */
+const ONCOMING_CONFIRM = 0.3;
 
 /** Assists are never active in an experiment session. */
 export function assistAllowed(enabled: boolean, inExperiment: boolean): boolean {
@@ -45,9 +47,20 @@ export function findThreat(ego: EgoState, obstacles: readonly Obstacle[]): Threa
     const inside = Math.abs(left) < corridor;
     // crossing traffic counts only when it will be in the corridor on arrival
     const crossing = Math.abs(vLeft) > 0.8;
-    if (crossing ? Math.abs(future) > corridor + (o.kind === 'pedestrian' ? 0.4 : 0) : !inside) continue;
+    const oncoming = o.kind === 'vehicle' && o.vx * fx + o.vz * fz < -2 && c > 0.9;
+    if (oncoming) {
+      // Judge oncoming traffic in its own frame, at the meeting point. Projecting our heading all
+      // the way to the other car made a few degrees of wobble look like a head-on collision.
+      const ox = Math.sin(o.heading);
+      const oz = Math.cos(o.heading);
+      const d = v * ttc;
+      const bend = (k * d * d) / 2;
+      const mx = dx - (fx * d + fz * bend);
+      const mz = dz - (fz * d - fx * bend);
+      if (Math.abs(mx * oz - mz * ox) >= (ego.width + o.width) / 2 - 0.3) continue;
+    } else if (crossing ? Math.abs(future) > corridor + (o.kind === 'pedestrian' ? 0.4 : 0) : !inside) continue;
     const decel = (closing * closing) / (2 * Math.max(0.5, gap - 1));
-    if (!best || ttc < best.ttc) best = { kind: o.kind, gap, closing, ttc, decel };
+    if (!best || ttc < best.ttc) best = { kind: o.kind, gap, closing, ttc, decel, oncoming };
   }
   return best;
 }
@@ -97,7 +110,7 @@ export class CollisionAssist {
 
     const needBrake = opts.brake && !!th && th.ttc < AEB_TTC * wetK && (th.decel > avail * 0.55 || th.ttc < 0.6);
     this.confirm = needBrake ? this.confirm + dt : 0;
-    if (needBrake && this.confirm >= 0.08) {
+    if (needBrake && this.confirm >= (th!.oncoming ? ONCOMING_CONFIRM : 0.08)) {
       this.level = 'brake';
       this.hold = this.clear = this.active = 0;
       this.warnCool = 4;

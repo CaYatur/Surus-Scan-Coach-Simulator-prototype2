@@ -364,6 +364,7 @@ export class Session implements MissionHost {
     this.mirrors.everyNth = q.mirrorEveryNthFrame;
     this.bundle.applyQuality(q);
     this.bundle.setDensity(q, this.cfg.traffic, this.cfg.peds);
+    if (this.practice) this.bundle.traffic.emergencyEvery = 0;
   }
 
   // ——————————————————————————— assists ———————————————————————————

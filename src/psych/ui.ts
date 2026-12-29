@@ -1,5 +1,5 @@
 import { activeProfileId } from '../coach/profiles';
-import { practiceRun } from '../missions/practice';
+import { practiceRun, stressScorable } from '../missions/practice';
 import { barRows, lineChart, scoreRing } from '../ui/charts';
 import { download, el, esc, fmtDate, scoreColor } from '../ui/dom';
 import { band, clearHistory, DISCLAIMER, latest, loadHistory, newSession, overall, QUICK_BATTERY, saveSession, scoreFoot, scoreStress, TARGET, testById, TESTS, toCsv, toJson, type PsychSession, type TestId, type TestResult } from './core';
@@ -22,7 +22,7 @@ export function finishDrive(success: boolean, reactions: number[]) {
   flow.driving = null;
   let r: TestResult | null = null;
   if (id === 'reactionFoot' && reactions.length) r = scoreFoot(reactions);
-  if (id === 'patience' && practiceRun.stress && (success || practiceRun.phases >= 2 || practiceRun.stress.collisions)) r = scoreStress(practiceRun.stress);
+  if (id === 'patience' && stressScorable(success, practiceRun.stress)) r = scoreStress(practiceRun.stress);
   if (r) record(r);
   else notice = 'Sürüş tamamlanmadığı için sonuç kaydedilmedi.';
 }
