@@ -78,6 +78,11 @@ class ExperimentStore extends Emitter<{ change: ExperimentConfig }> {
 
 export const experiment = new ExperimentStore();
 
+/** Gate for coaching feedback on the HUD: the control condition gets the fallback. */
+export function feedbackOnly<T, F = null>(quiet: boolean, value: T, fallback: F = null as F): T | F {
+  return quiet ? fallback : value;
+}
+
 // ——————————————————————————— session metadata & exports ———————————————————————————
 
 export type SessionMeta = {

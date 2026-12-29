@@ -4,7 +4,7 @@ import type { Hud } from '../ui/hud';
 import type { NavInstruction } from '../missions/navigator';
 import { C, CanvasPanel, box, para, text, tone } from './canvas';
 import { fmtGap, followState } from '../coach/following';
-import { cleanText, feedbackView, type NeedHint, type ToastKind } from './feedback';
+import { cleanText, feedbackView, guidanceView, type NeedHint, type ToastKind } from './feedback';
 
 export type Cluster = Parameters<Hud['setCluster']>[0];
 
@@ -158,8 +158,9 @@ export class VrHud {
 
   update(s: HudState) {
     const fb = feedbackView(s.quiet, s.score, s.glance, s.need ?? null, s.alert ?? null);
+    const guide = guidanceView(s.quiet, s.gap ?? null, s.chips ?? []);
     const c = s.cluster;
-    const sp = s.show && c ? { kmh: Math.round(c.kmh), lim: c.limit, gear: c.gear, l: c.sigL, r: c.sigR, b: c.blink, li: c.lights, hb: c.handbrake, cr: c.cruise ?? null, off: !!c.engineOff, score: fb.score, gap: s.gap ? [fmtGap(Math.max(0, s.gap.gap)) + '/' + fmtGap(s.gap.need) + ' m', followState(s.gap.gap, s.gap.need)] as const : null } : null;
+    const sp = s.show && c ? { kmh: Math.round(c.kmh), lim: c.limit, gear: c.gear, l: c.sigL, r: c.sigR, b: c.blink, li: c.lights, hb: c.handbrake, cr: c.cruise ?? null, off: !!c.engineOff, score: fb.score, gap: guide.gap ? [fmtGap(Math.max(0, guide.gap.gap)) + '/' + fmtGap(guide.gap.need) + ' m', followState(guide.gap.gap, guide.gap.need)] as const : null } : null;
     this.redraw(0, this.speed, sp, (g) => {
       const d = sp!;
       box(g, 0, 0, 768, 160, BG, 10);
@@ -181,7 +182,7 @@ export class VrHud {
     });
 
     const n = s.nav;
-    const chips = s.chips ?? [];
+    const chips = guide.chips;
     const side = s.show && (n || s.mission || s.meter || chips.length) ? {
       ch: chips.slice(0, 2),
       n: n ? { a: n.arrow, d: n.dist > 0 ? formatDistance(n.dist) : '', t: cleanText(n.text), l: n.lanes ? { ok: n.lanes.ok, cur: n.lanes.current, h: cleanText(n.lanes.hint) } : null } : null,

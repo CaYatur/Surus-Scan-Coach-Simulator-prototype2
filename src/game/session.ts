@@ -26,7 +26,7 @@ import { CURB_H } from '../world/roadNetwork';
 import type { Contact } from '../world/colliders';
 import type { AICar, PlayerInfo } from '../traffic/aiTraffic';
 import type { LinkTelemetry } from '../link/protocol';
-import { experiment, newSeed, type SessionMeta } from '../coach/experiment';
+import { experiment, feedbackOnly, newSeed, type SessionMeta } from '../coach/experiment';
 import { FOLLOW_MIN_KMH, LEAD_SEARCH_M, fmtGap, followRange, requiredGap } from '../coach/following';
 import { NEED_LABEL } from '../coach/scan';
 import { hasPriority, ROLE_LABEL, RULE_INFO } from '../world/roadRules';
@@ -168,6 +168,7 @@ export class Session implements MissionHost {
     this.exp = experiment.active ? { participant: ex.participant, condition: ex.condition } : { participant: '', condition: '' };
     this.hud.setFeedback(!this.quiet);
     this.hud.clearChips();
+    bundle.mapRenderer.setPriorityMarks(!this.quiet);
     const s = settings.get();
     this.dyn = new VehicleDynamics(PARAMS[s.playerCar]);
     this.car = new PlayerCar(s.playerCar, s.playerColor);
@@ -1067,7 +1068,7 @@ export class Session implements MissionHost {
       });
       hud.setHints(this.hintLine());
       const last = this.telemetry.last();
-      hud.setHeadway(last?.gap ?? null, last?.reqGap ?? null);
+      hud.setHeadway(feedbackOnly(this.quiet, last?.gap ?? null), last?.reqGap ?? null);
       hud.setNav(b.nav.instruction);
       this.updateRoadChip();
       this.updateAssistChips();
@@ -1181,7 +1182,7 @@ export class Session implements MissionHost {
           stars: starsFor(this.runner.state === 'success', res.overall, this.monitor.events.filter((e) => e.severity === 'critical').length),
           failReason: this.runner.failReason || (this.runner.state === 'running' ? 'Görev yarıda bırakıldı' : ''),
           lines: this.runner.results,
-          objectives: this.runner.objectives(),
+          objectives: this.runner.objectives(true),
         }
       : null;
     const conditions = `${TIME_LABEL[b.env.time]} · ${WEATHER_LABEL[b.env.weather]}`;

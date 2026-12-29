@@ -3210,6 +3210,8 @@ body.companion-on #app {
 /* Control condition: no score, coaching feed or scan coaching on the HUD */
 #hud.no-feedback .scores,
 #hud.no-feedback .feed,
+#hud.no-feedback .headway,
+#hud.no-feedback .hud-chips,
 #hud.no-feedback .hud-bl .scan {
   display: none !important;
 }

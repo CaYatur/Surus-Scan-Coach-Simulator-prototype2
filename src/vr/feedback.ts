@@ -51,6 +51,11 @@ export function feedbackView(quiet: boolean, score: number | null, glance: strin
   return { score, glance: GLANCE_LABEL[glance] ?? null, need: need && !need.done ? cleanText(need.label) + ': aynaya bak' : null, alert: alert ? cleanText(alert) : null };
 }
 
+/** Following gap and info chips shown on the VR HUD. */
+export function guidanceView<G, C>(quiet: boolean, gap: G | null, chips: C[]): { gap: G | null; chips: C[] } {
+  return quiet ? { gap: null, chips: [] } : { gap, chips };
+}
+
 /** Comfort vignette strength 0..1 from turning and acceleration. */
 export function vignetteTarget(level: number, yawRate: number, accel: number, speed: number): number {
   if (level <= 0 || Math.abs(speed) < 0.5) return 0;

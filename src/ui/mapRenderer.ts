@@ -39,7 +39,9 @@ export class MapRenderer {
   private minZ: number;
   readonly landmarks: Landmark[];
 
-  constructor(net: RoadNetwork) {
+  private marks = true;
+
+  constructor(private net: RoadNetwork) {
     const ext = net.map.extent;
     this.landmarks = net.map.landmarks;
     this.scale = Math.min(1.4, 3400 / Math.max(ext.maxX - ext.minX, ext.maxZ - ext.minZ));
@@ -50,6 +52,19 @@ export class MapRenderer {
     this.base = document.createElement('canvas');
     this.base.width = w;
     this.base.height = h;
+    this.paint(net);
+  }
+
+  /** Main-road tint and yield bars; off in the experiment control condition. */
+  setPriorityMarks(on: boolean) {
+    if (on === this.marks) return;
+    this.marks = on;
+    this.paint(this.net);
+  }
+
+  private paint(net: RoadNetwork) {
+    const w = this.base.width;
+    const h = this.base.height;
     const g = this.base.getContext('2d')!;
     g.fillStyle = '#1f2a22';
     g.fillRect(0, 0, w, h);
@@ -63,7 +78,7 @@ export class MapRenderer {
     for (const s of net.sidewalks) g.fillRect(X(s.minX), Z(s.minZ), (s.maxX - s.minX) * this.scale, (s.maxZ - s.minZ) * this.scale);
     const roadColor: Record<string, string> = { highway: '#e0b84f', boulevard: '#c9ccd2', avenue: '#b8bcc4', street: '#9ea3ab', oneway: '#9ea3ab', residential: '#8a8f97' };
     for (const e of net.edges) {
-      g.fillStyle = e.cls !== 'highway' && e.role === 'anayol' ? MAIN_ROAD : roadColor[e.cls];
+      g.fillStyle = this.marks && e.cls !== 'highway' && e.role === 'anayol' ? MAIN_ROAD : roadColor[e.cls];
       const hw = e.halfWidth;
       if (e.axis === 'ns') g.fillRect(X(e.x0 - hw), Z(e.z0), hw * 2 * this.scale, (e.z1 - e.z0) * this.scale);
       else g.fillRect(X(e.x0), Z(e.z0 - hw), (e.x1 - e.x0) * this.scale, hw * 2 * this.scale);
@@ -108,7 +123,7 @@ export class MapRenderer {
         g.fill();
         continue;
       }
-      g.fillStyle = n.highway ? '#d7b453' : DIRS.some((d) => n.arms[d]?.role === 'anayol') ? MAIN_ROAD : '#b3b7bf';
+      g.fillStyle = n.highway ? '#d7b453' : this.marks && DIRS.some((d) => n.arms[d]?.role === 'anayol') ? MAIN_ROAD : '#b3b7bf';
       g.fillRect(X(n.x - n.hx), Z(n.z - n.hz), n.hx * 2 * this.scale, n.hz * 2 * this.scale);
     }
     // one-way arrows
@@ -134,7 +149,7 @@ export class MapRenderer {
     // priority junctions: a red bar across each yielding approach
     g.fillStyle = '#e53935';
     for (const n of net.nodes) {
-      if (!n.priority) continue;
+      if (!this.marks || !n.priority) continue;
       for (const d of DIRS) {
         const e = n.arms[d];
         if (!e || n.control[d] === 'none') continue;
