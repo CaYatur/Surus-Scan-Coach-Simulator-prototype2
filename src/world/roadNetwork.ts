@@ -1,6 +1,7 @@
 import { mulberry32, angleDiff, type Rng } from '../core/math';
 import type { District, LineDef, MapDef, Rect, RoadClass, SpeedZone } from './mapDefs';
 import { Path, bezierPath } from './path';
+import { isBanned, nsIsMajor, planRules, roleOf, ruleLimit, type RoadRole, type RoadRules } from './roadRules';
 
 export const SIDEWALK_W = 3.2;
 export const CURB_H = 0.16;
@@ -72,6 +73,8 @@ export type RoadNode = {
   control: Partial<Record<Dir4, Control>>;
   crosswalk: Partial<Record<Dir4, boolean>>;
   signalized: boolean;
+  /** Axis with priority at an unsignalized priority junction (null otherwise). */
+  priority: 'ns' | 'ew' | null;
   nsLine: LineDef;
   ewLine: LineDef;
   armCount: number;
@@ -145,6 +148,7 @@ export type RoadEdge = {
   /** Mid-block zebra crossings, arc length from x0/z0. */
   zebras: number[];
   zoneLabel: string | null;
+  role: RoadRole;
 };
 
 export type SurfaceKind = 'road' | 'junction' | 'sidewalk' | 'median' | 'parking' | 'shoulder' | 'lot' | 'offroad';
@@ -243,6 +247,7 @@ export class RoadNetwork {
   readonly blocks: Block[] = [];
   readonly sidewalks: Rect[] = [];
   readonly rng: Rng;
+  readonly rules: RoadRules;
   private grid = new Map<number, AreaRef[]>();
   private readonly cellSize = 32;
 
@@ -252,6 +257,7 @@ export class RoadNetwork {
     this.buildNodesAndEdges();
     this.assignControl();
     this.buildLanes();
+    this.rules = planRules(this);
     this.buildConnectors();
     this.buildSidewalks();
     this.buildBlocks();
@@ -340,6 +346,7 @@ export class RoadNetwork {
           control: {},
           crosswalk: {},
           signalized: false,
+          priority: null,
           nsLine: L,
           ewLine: M,
           armCount: 0,
@@ -427,6 +434,7 @@ export class RoadNetwork {
       lanesBwd: [],
       zebras: [],
       zoneLabel: null,
+      role: roleOf(spec.rank, line.role),
     };
     const zn = this.zoneAt(edge.cx, edge.cz, [edge.cls]);
     if (zn && zn.kind !== 'rural' && zn.kind !== 'approach') edge.zoneLabel = zn.label;
@@ -489,7 +497,10 @@ export class RoadNetwork {
         for (const d of arms) n.control[d] = 'none';
         continue;
       }
-      const signal = maxRank >= 3 && arms.length >= 3 && Math.min(nsRank, ewRank) >= 1;
+      const minRank = Math.min(nsRank, ewRank);
+      // Side roads joining a main road: unsignalized priority junction instead of lights
+      const minorJoin = !!this.map.priorityJunctions && !n.highway && ((maxRank === 3 && (n.nsLine.cls === 'residential' || n.ewLine.cls === 'residential' || n.nsLine.cls === 'street' || n.ewLine.cls === 'street')) || (maxRank === 4 && minRank === 1));
+      const signal = maxRank >= 3 && arms.length >= 3 && minRank >= 1 && !minorJoin;
       if (signal) {
         n.signalized = true;
         for (const d of arms) {
@@ -498,8 +509,9 @@ export class RoadNetwork {
         }
         continue;
       }
-      // Priority: higher-rank line; ties → ns line has priority.
-      const nsMajor = nsRank >= ewRank;
+      // Priority: main road, then higher-rank line; ties → ns line has priority.
+      const nsMajor = nsIsMajor(n, nsRank, ewRank);
+      n.priority = nsMajor ? 'ns' : 'ew';
       for (const d of arms) {
         const onNs = d === 'N' || d === 'S';
         const major = onNs === nsMajor;
@@ -507,7 +519,8 @@ export class RoadNetwork {
           n.control[d] = 'none';
         } else {
           const minorRank = onNs ? nsRank : ewRank;
-          n.control[d] = minorRank <= 1 || rng() < 0.55 ? 'stop' : 'yield';
+          if (minorJoin) n.control[d] = maxRank >= 4 ? 'stop' : 'yield';
+          else n.control[d] = minorRank <= 1 || rng() < 0.55 ? 'stop' : 'yield';
           n.crosswalk[d] = !n.highway;
         }
       }
@@ -615,6 +628,7 @@ export class RoadNetwork {
           const hout = outs[0].heading;
           const dh = angleDiff(hout, hin);
           const turn: Turn = Math.abs(dh) < 0.3 ? 'S' : dh > 0 ? 'L' : 'R';
+          if (isBanned(this.rules, n, din, turn)) continue;
           const pairs: [Lane, Lane][] = [];
           if (turn === 'S') {
             for (const li of ins) pairs.push([li, outs[Math.min(li.index, outs.length - 1)]]);
@@ -895,7 +909,7 @@ export class RoadNetwork {
       if (c.t === 'edge') {
         this.fillEdgeQuery(q, c.e, x, z, heading);
         const lim = this.limitAt(x, z, c.e.limit, c.e.cls);
-        q.limit = lim.limit;
+        q.limit = Math.min(lim.limit, ruleLimit(this.rules, c.e, q.travelDir, q.travelDir === 1 ? q.along : c.e.length - q.along));
         // advisory limit ahead of a highway bend
         const endNode = q.travelDir === 1 ? c.e.b : c.e.a;
         const rem = q.travelDir === 1 ? c.e.length - q.along : q.along;
@@ -1112,6 +1126,6 @@ export class RoadNetwork {
       return Math.min(base, zn.limit);
     }
     if (!lane) return 50;
-    return this.limitAt(x, z, lane.limit, lane.edge.cls).limit;
+    return Math.min(this.limitAt(x, z, lane.limit, lane.edge.cls).limit, ruleLimit(this.rules, lane.edge, lane.dir, s));
   }
 }

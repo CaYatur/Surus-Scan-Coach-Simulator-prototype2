@@ -323,6 +323,15 @@ function withAxles(d: Spec['dims'], bias = 0.02): CarDims {
   };
 }
 
+type PlateMount = { front: { y: number; z: number }; rear: { y: number; z: number } };
+let lastPlates: PlateMount | null = null;
+const plateMounts = new Map<CarType, PlateMount>();
+/** Where the licence plates sit on a model (outer faces). */
+export function plateMount(type: CarType): PlateMount | null {
+  carParts(type);
+  return plateMounts.get(type) ?? null;
+}
+
 /** Shared bits: bumpers, grille, lights, mirrors, plates. `fz`/`rz` give the body surface z at height y. */
 function commonDetails(
   d: CarDims,
@@ -347,6 +356,7 @@ function commonDetails(
   // licence plates (TR style: blue band on the left)
   const py = o.lowerY + 0.26;
   const ry = o.tailY - 0.2;
+  lastPlates = { front: { y: py, z: o.fz(py) + 0.022 }, rear: { y: ry, z: o.rz(ry) - 0.022 } };
   trim.setColor('#f2f2f2');
   trim.orientedBox(0, py, o.fz(py) + 0.005, 0.52, 0.12, 0.02);
   trim.orientedBox(0, ry, o.rz(ry) - 0.005, 0.52, 0.12, 0.02);
@@ -916,6 +926,7 @@ const cache = new Map<CarType, CarParts>();
 export function carParts(type: CarType): CarParts {
   let p = cache.get(type);
   if (!p) {
+    lastPlates = null;
     switch (type) {
       case 'van':
         p = buildVan();
@@ -946,6 +957,7 @@ export function carParts(type: CarType): CarParts {
         p = buildStandard(type);
     }
     cache.set(type, p);
+    if (lastPlates) plateMounts.set(type, lastPlates);
   }
   return p;
 }

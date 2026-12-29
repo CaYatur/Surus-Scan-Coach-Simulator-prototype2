@@ -1,4 +1,5 @@
 import { mean } from '../core/math';
+import { fmtGap } from './following';
 import type { Sample } from './telemetry';
 import type { MonitorStats } from './monitor';
 import type { SessionResult, StyleBaseline } from './metrics';
@@ -13,6 +14,9 @@ export type SessionSeriesPoint = {
   accel: number;
   lat: number;
   headway: number | null;
+  /** Metres; absent in records saved before the metre rule. */
+  gap?: number | null;
+  req?: number | null;
 };
 
 /** Compact copy of the end-of-session analysis, small enough for localStorage and the phone link. */
@@ -45,20 +49,24 @@ export function captureSessionDetail(args: {
   const { result: r, stats: st, scan } = args;
   const man = st.turns.total + st.laneChanges.total;
   const reaction = st.reactionTimes.length ? mean(st.reactionTimes) : null;
+  const fs = st.follow;
+  const hasGap = Number.isFinite(fs.minRatio);
   const tile = (label: string, value: string, sub = ''): SessionDetail['tiles'][number] => ({ label, value, sub });
   const tiles = [
     tile('Ortalama hız', `${r.avgKmh.toFixed(0)} km/h`, `maks ${r.maxKmh.toFixed(0)}`),
     tile('Manevra', String(man), `${st.turns.total} dönüş · ${st.laneChanges.total} şerit`),
-    tile('Ayna kontrolü', `${scan.rate.toFixed(1)}/dk`, `en uzun ara ${scan.maxGap.toFixed(0)} sn`),
+    tile('Ayna kontrolü', st.needs.total ? `${st.needs.ok}/${st.needs.total}` : '—', st.needs.total ? `gereken durumda · %${Math.round((st.needs.ok / st.needs.total) * 100)}` : 'değerlendirilecek durum yok'),
     tile('Omuz kontrolü', String(scan.shoulder)),
     tile('Tepki süresi', reaction == null ? '—' : `${reaction.toFixed(2)} sn`, st.reactionTimes.length ? `${st.reactionTimes.length} ölçüm` : ''),
     tile('Min. TTC', Number.isFinite(st.minTTC) ? `${st.minTTC.toFixed(1)} sn` : '—', `${st.nearMiss} ramak kala`),
-    tile('Takip mesafesi', Number.isFinite(st.minHeadway) ? `min ${st.minHeadway.toFixed(1)} sn` : '—'),
+    tile('Takip mesafesi', hasGap ? `${fmtGap(fs.minGap)} m` : '—', hasGap ? `en yakın an · gerekli ${fmtGap(fs.minRequired)} m` : ''),
     tile('Işık / DUR', `${st.redLights} kırmızı`, `${st.stopSigns.full}/${st.stopSigns.total} tam duruş`),
     tile('Şerit değişimi', `${st.laneChanges.signaled}/${st.laneChanges.total}`, `sinyalli · ${st.solidLine} düz çizgi`),
   ];
   if (st.highwayTime > 5) tiles.push(tile('Bölünmüş yol', `${(st.highwayDistance / 1000).toFixed(1)} km`, `${st.rightOvertakes} sağdan sollama · ${st.leftLaneHog} sol şerit`));
   if (st.roundabouts.total) tiles.push(tile('Dönel kavşak', `${st.roundabouts.exitSignal}/${st.roundabouts.total}`, 'çıkışta sinyal'));
+  if (st.priority.total) tiles.push(tile('Anayol / tali yol', `${st.priority.failed} ihlal`, `${st.priority.total} kavşak · ${st.priority.yielded} yol verme`));
+  if (st.signRules.seen) tiles.push(tile('Trafik levhaları', `${st.signRules.violations} ihlal`, `${st.signRules.seen} levha`));
   const step = Math.max(1, Math.ceil(args.samples.length / 120));
   const series = args.samples.filter((_, i) => i % step === 0).map((s) => ({
     t: dec(s.t),
@@ -67,6 +75,8 @@ export function captureSessionDetail(args: {
     accel: dec(s.accel, 2),
     lat: dec(s.latAccel, 2),
     headway: s.headway == null ? null : dec(Math.min(6, s.headway), 2),
+    gap: s.gap == null ? null : dec(s.gap),
+    req: s.reqGap == null ? null : dec(s.reqGap),
   }));
   const events = args.events
     .filter((e) => e.severity !== 'info')

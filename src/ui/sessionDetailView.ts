@@ -53,9 +53,11 @@ function styleTable(cur: StyleBaseline, base: StyleBaseline | null): string {
     ['Yanal ivme P90', (b) => b.latP90, 'm/s²', 2],
     ['Sarsıntı (jerk RMS)', (b) => b.jerkRms, 'm/s³', 2],
     ['Direksiyon yön değiştirme', (b) => b.srr, '/dk', 1],
-    ['Takip mesafesi (medyan)', (b) => b.headwayMedian, 'sn', 1],
+    ['Takip / gereken mesafe (medyan)', (b) => (b.gapRatio ?? 0) * 100, '%', 0],
+    ['Takip süresi (medyan)', (b) => b.headwayMedian, 'sn', 1],
     ['Tepki süresi', (b) => b.reaction, 'sn', 2],
-    ['Ayna sıklığı', (b) => b.mirrorRate, '/dk', 1],
+    ['Gerektiğinde ayna', (b) => b.scanNeed ?? 0, '%', 0],
+    ['Ayna bakışı (bilgi)', (b) => b.mirrorRate, '/dk', 1],
     ['Sinyal öncesi süre', (b) => b.signalLead, 'sn', 1],
   ];
   return `<table class="tbl"><thead><tr><th>Özellik</th><th>Bu oturum</th><th>Kişisel profil</th><th>Fark</th></tr></thead><tbody>${rows
@@ -87,12 +89,21 @@ function charts(d: SessionDetail): string {
     { yMin: -8, yMax: 6, h: 180, xFmt }
   );
   const head = d.series.filter((s) => s.headway != null);
-  const headway = head.length
+  const gaps = d.series.filter((s) => s.gap != null && s.req != null);
+  const headway = gaps.length
+    ? lineChart(
+        [
+          { values: gaps.map((s) => ({ x: s.t, y: s.gap! })), color: '#ffa726', label: 'Mesafe (m)' },
+          { values: gaps.map((s) => ({ x: s.t, y: s.req! })), color: '#f0544f', label: 'Gerekli (m)', dashed: true },
+        ],
+        { yMin: 0, h: 160, xFmt }
+      )
+    : head.length
     ? lineChart([{ values: head.map((s) => ({ x: s.t, y: s.headway! })), color: '#ffa726', label: 'Headway' }], { yMin: 0, yMax: 6, h: 160, xFmt })
     : '';
   return `<div class="card"><h3>Hız ve hız sınırı</h3>${speed}</div>
     <div class="card"><h3>Boylamsal ve yanal ivme</h3>${accel}</div>
-    ${headway ? `<div class="card"><h3>Takip mesafesi (sn)</h3>${headway}</div>` : ''}`;
+    ${headway ? `<div class="card"><h3>Takip mesafesi (${gaps.length ? 'm' : 'sn'})</h3>${headway}</div>` : ''}`;
 }
 
 /** End-of-session statistics for a saved session. Old records without `detail` stay short. */

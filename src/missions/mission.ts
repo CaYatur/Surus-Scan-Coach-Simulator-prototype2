@@ -81,11 +81,17 @@ export type MissionDef = {
   timeLimit?: number;
   /** Optional fixed start (otherwise map spawn / current position). */
   spawn?: { x: number; z: number; heading: number };
+  /** Start derived from the road network (takes precedence over spawn). */
+  spawnFor?: (net: RoadNetwork) => { x: number; z: number; heading: number } | null;
   /** Available from the in-drive mission board (starts from the current position). */
   board?: boolean;
   steps(h: MissionHost): Step[];
   constraints?(h: MissionHost): Constraint[];
   skills: string[];
+  /** Practice-battery scenario: no assists, no ghost, not written to the karne. */
+  practice?: boolean;
+  /** Measures the driver's own braking or reaction: automatic emergency braking stays off. */
+  ownBraking?: boolean;
 };
 
 export type ObjectiveView = { title: string; status: 'pending' | 'active' | 'done' | 'failed'; detail?: string };

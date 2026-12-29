@@ -1,6 +1,8 @@
 import { angleDiff, mulberry32 } from '../core/math';
 
-import type { Lane } from '../world/roadNetwork';
+import type { Connector, Lane, RoadNetwork } from '../world/roadNetwork';
+import { hasPriority } from '../world/roadRules';
+import { practiceMissions } from './practice';
 import type { Constraint, MissionDef, MissionHost, Step, StepCtx } from './mission';
 
 // ———————————————————————————— step library ————————————————————————————
@@ -249,7 +251,7 @@ export function leadBrakeEvent(title = 'Öndeki araç ani fren yapacak — dikka
   let res = '';
   return {
     title,
-    hint: 'Takip mesafesini (2 sn) koruyun; fren lambalarını görünce hemen tepki verin.',
+    hint: 'Hızınızın yarısı kadar metre takip mesafesi bırakın (50 km/h → 25 m); fren lambalarını görünce hemen tepki verin.',
     voice: 'Trafikte dikkatli ilerleyin',
     start(_h, c) {
       c.data.phase = 0;
@@ -260,9 +262,9 @@ export function leadBrakeEvent(title = 'Öndeki araç ani fren yapacak — dikka
       if (phase === 0) {
         n(c, 'wait', n(c, 'wait') + dt);
         if (p.kmh > 22) {
-          const lead = h.traffic.leadOf(p, 45);
-          if (lead && lead.gap > 8 && lead.gap < 40) {
-            h.traffic.triggerLeadBrake(p, 8, 40);
+          const lead = h.traffic.leadOf(p, 55);
+          if (lead && lead.gap > 8 && lead.gap < 50) {
+            h.traffic.triggerLeadBrake(p, 8, 50);
             h.monitor.startReaction('Öndeki araç ani fren');
             c.data.phase = 1;
             c.data.t1 = 0;
@@ -401,7 +403,69 @@ export function emergencyEvent(title: string): Step {
   };
 }
 
+const DIRS4 = ['N', 'E', 'S', 'W'] as const;
+const at = (lane: Lane, s: number) => {
+  const p = { x: 0, z: 0, h: 0 };
+  lane.path.sample(Math.max(6, Math.min(lane.path.length - 8, s)), p);
+  return p;
+};
+
+/** Side-road approaches to a main road, nearest to the map spawn first. */
+export function priorityApproaches(net: RoadNetwork): { lane: Lane; out: Connector }[] {
+  const sp = net.map.spawn;
+  const res: { lane: Lane; out: Connector; d: number }[] = [];
+  for (const lane of net.lanes) {
+    const node = lane.endNode;
+    if (lane.index !== 0 || !node.priority || hasPriority(node, lane.arm) || lane.path.length < 70) continue;
+    const out = lane.outs.find((c) => c.turn === 'R' && c.to.edge.role === 'anayol' && c.to.path.length > 60) ?? lane.outs.find((c) => c.to.edge.role === 'anayol' && c.to.path.length > 60);
+    if (out) res.push({ lane, out, d: Math.hypot(node.x - sp.x, node.z - sp.z) });
+  }
+  return res.sort((a, b) => a.d - b.d);
+}
+
+/** Approach a priority junction from a side road while traffic passes on the main road. */
+export function priorityJoin(title: string, lane: Lane, out: Connector): Step {
+  let res = '';
+  const goal = at(out.to, 35);
+  const node = lane.endNode;
+  return {
+    title,
+    hint: 'Tali yoldasınız. Kavşağa yaklaşırken yavaşlayın, iki yana bakın ve anayoldaki araçlara yol verin.',
+    voice: 'Tali yoldan anayola katılacaksınız. Geçiş hakkı anayoldaki araçlarda.',
+    start(h, c) {
+      c.data.f0 = h.monitor.stats.priority.failed;
+      c.data.y0 = h.monitor.stats.priority.yielded;
+      h.navigate(goal.x, goal.z, out.to.edge.name);
+      h.marker('goal', goal.x, goal.z, { kind: 'beacon', color: 0xe6b422, label: 'Anayol' });
+    },
+    update(h, dt, c) {
+      const p = h.player();
+      const d = Math.hypot(p.x - node.x, p.z - node.z);
+      n(c, 'cool', n(c, 'cool') - dt);
+      if (!c.data.passed && d < 55 && n(c, 'sent') < 3 && n(c, 'cool') <= 0) {
+        const arms = DIRS4.filter((a) => hasPriority(node, a)).map((a) => h.net.incomingLanes(node, a)[0]).filter((l) => l && l.path.length > 60);
+        const l = arms[n(c, 'sent') % Math.max(1, arms.length)];
+        if (l && h.traffic.spawnAt(l, l.path.length - Math.min(l.path.length - 8, 75), 0.85)) n(c, 'sent', n(c, 'sent') + 1);
+        n(c, 'cool', 3.5);
+      }
+      const s = h.monitor.lastStopLine;
+      if (s && s.node === node.id) c.data.passed = 1;
+      if (Math.hypot(p.x - goal.x, p.z - goal.z) > 16) return null;
+      const st = h.monitor.stats.priority;
+      res = st.failed > (c.data.f0 as number) ? `${out.to.edge.name}: geçiş hakkı ihlali ✗` : st.yielded > (c.data.y0 as number) ? `${out.to.edge.name}: yol verildi ✓` : `${out.to.edge.name}: güvenli katılım ✓`;
+      return 'done';
+    },
+    end(h) {
+      h.clearMarker('goal');
+    },
+    result: () => res,
+  };
+}
+
 // ———————————————————————————— constraints ————————————————————————————
+
+const rightOfWay = (): Constraint => ({ title: 'Geçiş hakkına uy', ok: (h) => h.monitor.count('yield_fail') === 0 });
+const obeySigns = (): Constraint => ({ title: 'Trafik levhalarına uy', ok: (h) => h.monitor.stats.signRules.violations === 0 });
 
 const noRedLight = (): Constraint => ({ title: 'Kırmızı ışık ihlali yok', ok: (h) => h.monitor.stats.redLights === 0 });
 const noCollision = (fatal = false): Constraint => ({
@@ -411,7 +475,7 @@ const noCollision = (fatal = false): Constraint => ({
 });
 const noPedHit = (): Constraint => ({ title: 'Yayaya çarpma yok', ok: (h) => h.monitor.stats.collisions.pedestrian === 0, fatal: true });
 const noSpeeding = (): Constraint => ({ title: 'Hız sınırı ihlali yok', ok: (h) => h.monitor.count('speeding') === 0 });
-const headway = (): Constraint => ({ title: 'Yakın takip yok', ok: (h) => h.monitor.count('tailgating') === 0 && h.monitor.stats.nearMiss === 0 });
+const headway = (): Constraint => ({ title: 'Takip mesafesini koru (hızın yarısı, m)', ok: (h) => h.monitor.count('tailgating') === 0 && h.monitor.stats.nearMiss === 0 });
 const lightsOn = (): Constraint => ({ title: 'Farlar açık', ok: (h) => h.monitor.count('no_headlights') === 0 });
 const comfort = (): Constraint => ({
   title: 'Yolcu konforu (sert fren/gaz/viraj yok)',
@@ -465,6 +529,7 @@ function parallelSlot(h: MissionHost) {
 export const MISSIONS: MissionDef[] = [
   {
     id: 'calibration',
+    ownBraking: true,
     title: 'Kalibrasyon Programı',
     subtitle: 'Kişisel sürüş profilini çıkar',
     description:
@@ -477,7 +542,7 @@ export const MISSIONS: MissionDef[] = [
     conditions: { time: 'noon', weather: 'clear', traffic: 0.5, peds: 0.6 },
     skills: ['Temel kontrol', 'MSM', 'Tepki', 'Park'],
     steps: (h) => [
-      reachSpeed(25, 'Yola çık ve 25 km/h hıza ulaş'),
+      { ...reachSpeed(25, 'Yola çık ve 25 km/h hıza ulaş'), hint: 'Kalkmadan önce dikiz aynasına bakın ({mirrorRear}), sonra gaza kademeli basın ({throttle}).' },
       turn('left', 'Sola dön — Eğitim Bulvarı', { ...lanePoint(h, 10, -46, Math.PI / 2), name: 'Eğitim Bulvarı' }),
       laneChange('left', 'Sol şeride geç (Ayna → Sinyal → Omuz)'),
       laneChange('right', 'Tekrar sağ şeride dön'),
@@ -493,6 +558,7 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'quick-calibration',
+    ownBraking: true,
     title: 'Hızlı Kalibrasyon',
     subtitle: '2 dakika serbest sürüş',
     description: 'Eğitim alanında 2 dakika boyunca kendi tarzında sür. Hız, ivme ve direksiyon alışkanlıkların temel profil olarak kaydedilir.',
@@ -536,7 +602,7 @@ export const MISSIONS: MissionDef[] = [
       laneChange('right', 'Sağ şeride dön'),
       turn('right', 'Sağa dön — Park Sokak', { ...lanePoint(h, 262, 100, 0), name: 'Park Sokak' }),
     ],
-    constraints: () => [msmAll(), noCollision()],
+    constraints: () => [msmAll(), { title: 'Gereksiz veya uzun ayna bakışı yok', ok: (h) => h.monitor.stats.needs.excess + h.monitor.stats.needs.long === 0 }, noCollision()],
   },
   {
     id: 'parking',
@@ -561,6 +627,7 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'reaction-series',
+    ownBraking: true,
     title: 'Tepki Testi Serisi',
     subtitle: '3 ölçümle tepki süresi',
     description: 'Bulvarda farklı hızlarda üç ani "DUR!" uyarısı. Ortalama tepki süren ve duruş mesafen raporlanır.',
@@ -614,6 +681,7 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'school-zone',
+    ownBraking: true,
     title: 'Okul Bölgesi',
     subtitle: '30 km/h ve çocuk yayalar',
     description: 'Okul bölgesinden geç. Hız 30 km/h ile sınırlı; çocuklar aniden yola çıkabilir.',
@@ -630,9 +698,10 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'rush-hour',
+    ownBraking: true,
     title: 'Yoğun Saat',
     subtitle: 'Takip mesafesi ve ani fren',
-    description: 'Akşam trafiği yoğun. Öndeki araç aniden fren yapacak; takip mesafeni koru ve zamanında tepki ver.',
+    description: 'Akşam trafiği yoğun. Öndeki araç aniden fren yapacak; hızının yarısı kadar metre takip mesafesi bırak ve zamanında tepki ver.',
     map: 'city',
     icon: '🚦',
     difficulty: 3,
@@ -664,7 +733,7 @@ export const MISSIONS: MissionDef[] = [
     id: 'rain',
     title: 'Yağmurlu Yol',
     subtitle: 'Kaygan zemin, uzun duruş',
-    description: 'Yağmurda yol tutuşu azalır; takip mesafesi en az 4 saniye olmalı. Hastaneye güvenle ulaş.',
+    description: 'Yağmurda yol tutuşu azalır; takip mesafesi hızın yarısının 1,5 katı metre olmalı (50 km/h → 37,5 m). Hastaneye güvenle ulaş.',
     map: 'city',
     icon: '🌧️',
     difficulty: 3,
@@ -772,6 +841,43 @@ export const MISSIONS: MissionDef[] = [
     constraints: () => [zoneRules(), noHorn(), noPedHit()],
   },
   {
+    id: 'priority-road',
+    title: 'Anayol ve Tali Yol',
+    subtitle: 'Geçiş hakkı ve levhalar',
+    description: 'Tali yoldan başlıyorsun. Işıksız kavşaklarda anayoldaki araçlara yol vererek katıl, sonra anayolda ilerle. Dönüş ve sollama yasaklarına dikkat et.',
+    map: 'city',
+    icon: '🔶',
+    difficulty: 2,
+    minutes: 6,
+    category: 'city',
+    conditions: { time: 'noon', weather: 'clear', traffic: 1.1 },
+    skills: ['Geçiş hakkı', 'Kavşak taraması', 'Levha okuma'],
+    spawnFor: (net) => {
+      const a = priorityApproaches(net)[0];
+      if (!a) return null;
+      const p = at(a.lane, a.lane.path.length - 80);
+      return { x: p.x, z: p.z, heading: p.h };
+    },
+    steps: (h) => {
+      const all = priorityApproaches(h.net);
+      const first = all[0];
+      if (!first) return [driveToLandmark(h, 'meydan')];
+      const steps = [priorityJoin('🔶 Tali yoldan anayola katıl', first.lane, first.out)];
+      const second = all.find((a) => {
+        const d = Math.hypot(a.lane.endNode.x - first.lane.endNode.x, a.lane.endNode.z - first.lane.endNode.z);
+        return d > 150 && d < 600 && a.lane.edge.name !== first.lane.edge.name;
+      });
+      if (second) {
+        const p = at(second.lane, 15);
+        steps.push(driveTo(`${second.lane.edge.name} (tali yol) üzerine git`, p.x, p.z, second.lane.edge.name, { radius: 12 }));
+        steps.push(priorityJoin('🔶 İkinci öncelikli kavşak', second.lane, second.out));
+      }
+      steps.push(driveToLandmark(h, 'meydan', '🏛️ Belediye Meydanı\'na git'));
+      return steps;
+    },
+    constraints: () => [rightOfWay(), obeySigns(), noCollision()],
+  },
+  {
     id: 'ambulance',
     title: 'Ambulansa Yol Ver',
     subtitle: 'Geçiş üstünlüğü',
@@ -789,6 +895,8 @@ export const MISSIONS: MissionDef[] = [
   },
 ];
 
+export const PRACTICE_MISSIONS = practiceMissions((k, t) => reactionTest(k, t));
+
 export function missionById(id: string): MissionDef | undefined {
-  return MISSIONS.find((m) => m.id === id);
+  return MISSIONS.find((m) => m.id === id) ?? PRACTICE_MISSIONS.find((m) => m.id === id);
 }

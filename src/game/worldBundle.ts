@@ -10,6 +10,7 @@ import { MapRenderer } from '../ui/mapRenderer';
 import { settings, type QualityProfile } from '../core/settings';
 import type { MarkerOpts } from '../missions/mission';
 import { LAYER_DETAIL } from '../vehicle/cockpit';
+import { localizeMap } from '../world/provinces';
 
 /** Everything that belongs to one map: scene graph, simulation systems and map rendering. */
 export class WorldBundle {
@@ -26,8 +27,11 @@ export class WorldBundle {
   private markerMap = new Map<string, THREE.Object3D>();
   private markerTime = 0;
 
-  constructor(id: MapDef['id'], renderer: THREE.WebGLRenderer, q: QualityProfile) {
-    this.map = MAPS[id];
+  readonly province: number;
+
+  constructor(id: MapDef['id'], renderer: THREE.WebGLRenderer, q: QualityProfile, province = 0) {
+    this.province = province;
+    this.map = localizeMap(MAPS[id], province);
     this.world = new CityWorld(this.map, q.anisotropy);
     this.scene.add(this.world.group);
     this.env = new Environment(this.scene, renderer);
@@ -43,6 +47,20 @@ export class WorldBundle {
     this.applyQuality(q);
   }
 
+  /** Release GPU buffers of a world that is being replaced. */
+  dispose() {
+    this.env.dispose();
+    // Disposing a shared geometry or texture is safe: three.js uploads it again when next drawn.
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      for (const mat of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) {
+        for (const v of Object.values(mat)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
+        mat.dispose();
+      }
+    });
+  }
+
   applyQuality(q: QualityProfile) {
     this.env.configure({ shadows: q.shadows, shadowMapSize: q.shadowMapSize, drawDistance: q.drawDistance, rainDrops: q.rainDrops });
   }
@@ -56,6 +74,7 @@ export class WorldBundle {
   }
 
   reset() {
+    this.signals.clearOverrides();
     this.traffic.clear();
     this.peds.clear();
     this.nav.clear();

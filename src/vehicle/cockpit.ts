@@ -37,7 +37,10 @@ export class Cockpit {
   readonly passengerEye: THREE.Vector3;
   readonly mirrorAnchors: { left: THREE.Vector3; right: THREE.Vector3; rear: THREE.Vector3 };
   readonly mirrorPlanes: { left: THREE.Mesh; right: THREE.Mesh; rear: THREE.Mesh };
-  private wheel = new THREE.Group();
+  readonly wheel = new THREE.Group();
+  /** VR: redraw interval of the dashboard canvases and a directly driven rim angle. */
+  drawInterval = 45;
+  directWheel: number | null = null;
   private hands: { ball: THREE.Mesh; fore: THREE.Mesh; upper: THREE.Mesh; elbow: THREE.Mesh; grip: number; home: number; lift: number; busy: boolean; side: number }[] = [];
   private handFrom = new THREE.Vector3();
   private handTo = new THREE.Vector3();
@@ -455,6 +458,10 @@ export class Cockpit {
     set(this.mirrorPlanes.rear, rear);
   }
 
+  setHandsVisible(v: boolean) {
+    for (const h of this.hands) for (const m of [h.ball, h.fore, h.upper, h.elbow]) m.visible = v;
+  }
+
   /** Provide a callback that draws the navigation map on the centre screen. */
   setScreenMapDrawer(fn: ((ctx: CanvasRenderingContext2D, w: number, h: number) => void) | null) {
     this.screenMap = fn;
@@ -467,7 +474,7 @@ export class Cockpit {
     const target = -s.wheelAngle;
     const err = Math.abs(target - this.wheelShown);
     const rate = Math.min(4.2, Math.max(1.1, err * 1.15));
-    this.wheelShown = approach(this.wheelShown, target, rate * dt);
+    this.wheelShown = this.directWheel != null ? -this.directWheel : approach(this.wheelShown, target, rate * dt);
     spin.rotation.z = this.wheelShown;
     this.placeHands(this.wheelShown, dt);
     this.stalk.rotation.z = s.signalL ? 0.18 : s.signalR ? -0.18 : 0;
@@ -478,7 +485,7 @@ export class Cockpit {
     this.handbrakeLever.rotation.x = s.handbrake ? -0.35 : 0;
 
     const now = performance.now();
-    if (now - this.lastDraw > 45) {
+    if (now - this.lastDraw > this.drawInterval) {
       this.lastDraw = now;
       this.drawCluster(s);
       this.drawScreen(s);

@@ -1,3 +1,4 @@
+import { drawExtraSign, EXTRA_SIGNS, isExtraSign, type ExtraSign } from './extraSigns';
 import * as THREE from 'three';
 import { mulberry32, type Rng } from '../core/math';
 
@@ -443,7 +444,8 @@ export type SignKind =
   | 'keepRight'
   | 'signalAhead'
   | 'noOvertakeTruck'
-  | 'emergencyLane';
+  | 'emergencyLane'
+  | ExtraSign;
 
 export const SIGN_KINDS: SignKind[] = [
   'limit20',
@@ -474,6 +476,7 @@ export const SIGN_KINDS: SignKind[] = [
   'signalAhead',
   'noOvertakeTruck',
   'emergencyLane',
+  ...EXTRA_SIGNS,
 ];
 
 /** Speed-limit sign kind for a limit value (nearest available plate). */
@@ -484,10 +487,20 @@ export function limitSign(l: number): SignKind {
   return `limit${best}` as SignKind;
 }
 
-/** Atlas of traffic sign faces (6 × 6 cells of 128 px). Returns UV rect lookup. */
+/** Atlas of traffic sign faces (8 × 8 cells of 128 px). Returns UV rect lookup. */
+/** One sign face as its own canvas (quiz, HUD). */
+let atlasCache: HTMLCanvasElement | null = null;
+export function signCanvas(k: SignKind): HTMLCanvasElement {
+  if (!atlasCache) atlasCache = signAtlas().texture.image as HTMLCanvasElement;
+  const i = SIGN_KINDS.indexOf(k);
+  const [c, g] = canvas(128, 128);
+  g.drawImage(atlasCache, (i % 8) * 128, Math.floor(i / 8) * 128, 128, 128, 0, 0, 128, 128);
+  return c;
+}
+
 export function signAtlas(): { texture: THREE.CanvasTexture; uv: (k: SignKind) => [number, number, number, number] } {
   const C = 128;
-  const N = 6;
+  const N = 8;
   const [c, ctx] = canvas(C * N, C * N);
   ctx.clearRect(0, 0, C * N, C * N);
   const cell = (k: SignKind) => {
@@ -544,6 +557,10 @@ export function signAtlas(): { texture: THREE.CanvasTexture; uv: (k: SignKind) =
     const [ox, oy] = cell(k);
     const cx = ox + C / 2;
     const cy = oy + C / 2;
+    if (isExtraSign(k)) {
+      drawExtraSign(ctx, k, ox, oy);
+      continue;
+    }
     switch (k) {
       case 'limit20':
       case 'limit30':

@@ -34,6 +34,11 @@ import { displayPairCard, hostPairPanel, linkSettings } from '../link/pairUi';
 import { CONDITION_LABEL, clearSummaryLog, experiment, loggedSummaries, summaryCsv, validParticipant, type Condition } from '../coach/experiment';
 import type { ReportData } from '../game/session';
 import type { ReportActions } from './report';
+import { signQuiz } from './signQuiz';
+import { leavePsych, psychScreen } from '../psych/ui';
+import { plateHtml, provincePicker } from './provincePicker';
+import { provinceByCode, regionalWeather, REGIONS } from '../world/provinces';
+import { clearGhosts, ghostCount } from '../game/ghost';
 
 export interface AppApi {
   startSession(cfg: SessionConfig): void;
@@ -54,7 +59,7 @@ export interface AppApi {
   isPhone: boolean;
 }
 
-type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles';
+type ScreenName = 'main' | 'free' | 'missions' | 'karne' | 'settings' | 'help' | 'profiles' | 'signs' | 'province' | 'psych';
 
 const LAST_CFG = 'ssc-last-config';
 
@@ -66,6 +71,11 @@ export class Screens {
   private overlay: HTMLElement;
   private settingsTimer = 0;
   private overlayDispose: (() => void) | null = null;
+  private pageDispose: (() => void) | null = null;
+  private disposePage() {
+    this.pageDispose?.();
+    this.pageDispose = null;
+  }
   onOverlayChange: ((open: boolean) => void) | null = null;
 
   constructor(host: HTMLElement, app: AppApi) {
@@ -83,11 +93,13 @@ export class Screens {
     this.root.classList.remove('hidden');
     this.root.innerHTML = '';
     window.clearInterval(this.settingsTimer);
+    this.disposePage();
     const page = this.build(name);
     this.root.append(page);
   }
 
   back() {
+    if (this.stack[this.stack.length - 1] === 'psych') leavePsych();
     this.stack.pop();
     const prev = this.stack[this.stack.length - 1] ?? 'main';
     if (this.app.inSession() && !this.stack.length) {
@@ -98,16 +110,21 @@ export class Screens {
     this.show(prev, false);
   }
 
+  get pageBusy() {
+    return !!this.pageDispose;
+  }
+
   get menusVisible() {
     return !this.root.classList.contains('hidden');
   }
 
   /** Redraw the visible menu (e.g. after the link status changed elsewhere). */
   refresh() {
-    if (this.menusVisible) this.show(this.stack[this.stack.length - 1] ?? 'main', false);
+    if (this.menusVisible && !this.pageDispose) this.show(this.stack[this.stack.length - 1] ?? 'main', false);
   }
 
   hideMenus() {
+    this.disposePage();
     this.root.classList.add('hidden');
     this.root.innerHTML = '';
     this.stack = [];
@@ -130,6 +147,17 @@ export class Screens {
         return this.helpScreen();
       case 'profiles':
         return this.profilesScreen();
+      case 'province':
+        return this.frame('İl Seçimi', [provincePicker((p) => {
+          if (p) storage.set(LAST_CFG, { ...this.lastCfg(), weather: regionalWeather(REGIONS[p.region], Math.random()) });
+        })], { wide: true });
+      case 'psych': {
+        const p = psychScreen((id) => this.startMission(id));
+        this.pageDispose = p.dispose;
+        return this.frame('Psikoteknik Alıştırma Alanı', [p.root], { wide: true });
+      }
+      case 'signs':
+        return this.frame('Trafik Levhaları', [signQuiz()], { wide: true });
     }
   }
 
@@ -181,6 +209,7 @@ export class Screens {
   private mainMenu(): HTMLElement {
     const p = activeProfile();
     const calibrated = !!p?.baseline.ready;
+    const prov = provinceByCode(settings.get().province);
     const tile = (icon: string, title: string, sub: string, fn: () => void, cls = '') => {
       const t = el('button', { class: `menu-tile ${cls}`, html: `<span class="mt-i">${icon}</span><span class="mt-t">${esc(title)}</span><span class="mt-s">${esc(sub)}</span>` });
       t.onclick = fn;
@@ -188,13 +217,15 @@ export class Screens {
     };
     const hero = el('div', {
       class: 'hero',
-      html: `<div class="logo"><span class="logo-mark">◎</span><div><h1>SÜRÜŞ KOÇU</h1><p>Scan Coach Simülatörü · tarama, kural ve güvenli sürüş eğitimi</p></div></div>`,
+      html: `<div class="logo"><span class="logo-mark">◎</span><div><h1>Sürüş Koçu</h1><p>Scan Coach Simülatörü · tarama, kural ve güvenli sürüş eğitimi</p></div></div>`,
     });
     const tiles = el('div', { class: 'menu-tiles' }, [
       tile('🚗', 'Serbest Sürüş', 'Şehirde dolaş, istediğin görevi seç', () => this.show('free'), 'primary'),
       tile('🎯', 'Görevler', 'Kalibrasyon, beceri ve şehir görevleri', () => this.show('missions')),
       tile(calibrated ? '✅' : '🧭', calibrated ? 'Kalibrasyonu Yenile' : 'Kalibrasyon Programı', calibrated ? 'Kişisel profilin hazır' : 'Önerilen ilk adım (~7 dk)', () => this.startMission('calibration')),
       experiment.feedbackHidden ? null : tile('📋', 'Sürücü Karnesi', p ? `${p.karne.sessions} oturum · ${p.badges.length} rozet` : 'Profil gerektirir', () => this.show('karne')),
+      experiment.active ? null : tile('🧠', 'Psikoteknik Alıştırma', 'Dikkat, tepki, algı ve sabır alıştırmaları', () => this.show('psych')),
+      experiment.active ? null : tile('📍', 'İl Seçimi', prov ? `${prov.plate} ${prov.name} · ${REGIONS[prov.region].name}` : '81 il, plaka ve bölgesel görünüm', () => this.show('province')),
       tile('⚙️', 'Ayarlar', 'Grafik, kontrol, direksiyon, tarama modu', () => this.show('settings')),
       tile('❓', 'Nasıl Oynanır', 'Kontroller ve puanlama', () => this.show('help')),
     ]);
@@ -238,6 +269,7 @@ export class Screens {
   private freeSetup(): HTMLElement {
     const cfg = { ...this.lastCfg(), mode: 'free' as const };
     const s = settings.get();
+    const prov = experiment.active ? null : provinceByCode(s.province);
     const maps = el('div', { class: 'map-cards' });
     const renderMaps = () => {
       maps.innerHTML = '';
@@ -245,7 +277,7 @@ export class Screens {
         const m = MAPS[id];
         const c = el('button', {
           class: `map-card ${cfg.mapId === id ? 'sel' : ''}`,
-          html: `<div class="mc-img mc-${id}"></div><div class="mc-t">${esc(m.name)}</div><div class="mc-s">${esc(m.subtitle)}</div><p>${esc(m.description)}</p>`,
+          html: `<div class="mc-img mc-${id}"></div><div class="mc-t">${esc(id === 'city' && prov ? `${m.name} — ${prov.name}` : m.name)}</div><div class="mc-s">${esc(m.subtitle)}</div><p>${esc(m.description)}</p>`,
         });
         c.onclick = () => {
           cfg.mapId = id;
@@ -303,7 +335,12 @@ export class Screens {
       }
     };
     drawCars();
+    const provBtn = this.btn(prov ? 'İli değiştir' : 'İl seç', 'ghost', () => {
+      storage.set(LAST_CFG, cfg);
+      this.show('province');
+    });
     const form = el('div', { class: 'card form' }, [
+      experiment.active ? null : el('div', { class: 'field' }, [el('label', { text: 'İl' }), el('div', { class: 'row-between' }, [el('span', { html: prov ? plateHtml(prov) : 'Genel şehir' }), provBtn])]),
       seg<TimeOfDay>('Zaman', (Object.keys(TIME_LABEL) as TimeOfDay[]).map((k) => [k, TIME_LABEL[k]]), () => cfg.time, (v) => (cfg.time = v)),
       seg<Weather>('Hava', (Object.keys(WEATHER_LABEL) as Weather[]).map((k) => [k, WEATHER_LABEL[k]]), () => cfg.weather, (v) => (cfg.weather = v)),
       range('Trafik yoğunluğu', () => cfg.traffic, (v) => (cfg.traffic = v), density),
@@ -311,6 +348,7 @@ export class Screens {
       el('div', { class: 'field' }, [el('label', { text: 'Araç' }), carRow]),
       this.toggleRow('Sürpriz olaylar', 'surpriseEvents', 'Ani fren yapan araçlar, yola çıkan yayalar (tepki ölçümü)'),
       this.toggleRow('Yol rehber çizgisi', 'routeGuideLine', 'Navigasyon rotası yolda mavi oklarla gösterilir'),
+      experiment.active ? null : this.toggleRow('Otomatik acil fren', 'autoBrake', 'Çarpışma riski yükselince araç kendisi frenler'),
     ]);
     void s;
     const start = this.btn('Sürüşe Başla ▶', 'primary big', () => {
@@ -342,7 +380,8 @@ export class Screens {
       for (const m of MISSIONS.filter((x) => x.category === this.missionTab)) grid.append(this.missionCard(m, p));
     };
     draw();
-    return this.frame('Görevler', [tabs, grid], { wide: true });
+    const head = el('div', { class: 'row-between' }, [tabs, experiment.active ? null : this.btn('🚸 Levha tanıma testi', '', () => this.show('signs'))]);
+    return this.frame('Görevler', [head, grid], { wide: true });
   }
 
   private missionCard(m: MissionDef, p: Profile | null): HTMLElement {
@@ -415,9 +454,9 @@ export class Screens {
               <tr><td>Hızlanma / yavaşlama (P90)</td><td>${b.accelP90.toFixed(2)} / ${b.decelP90.toFixed(2)} m/s²</td></tr>
               <tr><td>Yanal ivme (P90)</td><td>${b.latP90.toFixed(2)} m/s²</td></tr>
               <tr><td>Direksiyon yön değiştirme</td><td>${b.srr.toFixed(1)} /dk</td></tr>
-              <tr><td>Takip mesafesi</td><td>${b.headwayMedian ? b.headwayMedian.toFixed(1) + ' sn' : '—'}</td></tr>
+              <tr><td>Takip mesafesi</td><td>${b.gapRatio ? `gerekenin %${Math.round(b.gapRatio * 100)}'i` : b.headwayMedian ? b.headwayMedian.toFixed(1) + ' sn' : '—'}</td></tr>
               <tr><td>Tepki süresi</td><td>${b.reaction ? b.reaction.toFixed(2) + ' sn' : '—'}</td></tr>
-              <tr><td>Ayna sıklığı</td><td>${b.mirrorRate.toFixed(1)} /dk</td></tr>
+              <tr><td>Gerektiğinde ayna</td><td>${b.scanNeed ? '%' + Math.round(b.scanNeed) : '—'}</td></tr>
               <tr><td>Sinyal öncesi süre</td><td>${b.signalLead ? b.signalLead.toFixed(1) + ' sn' : '—'}</td></tr>
               </tbody></table><p class="muted small">${b.sessions} temiz oturumdan öğrenildi (yavaş güncellenen ortalama).</p>`
             : '<p class="muted">Kalibrasyon Programı\'nı tamamlayınca kişisel profil burada görünür.</p>'
@@ -584,6 +623,7 @@ export class Screens {
       ['tarama', 'Tarama modu'],
       ['ses', 'Ses'],
       ['koc', 'Koçluk'],
+      ['asistan', 'Asistanlar'],
       ['baglanti', 'Telefon Ekranı'],
       ['deney', 'Deney'],
       ['veri', 'Veri'],
@@ -768,6 +808,28 @@ export class Screens {
           this.toggleRow('Sesli navigasyon', 'voiceNav', 'Türkçe konuşma sentezi (tarayıcı desteğine bağlı)'),
           this.toggleRow('Sesli koç uyarıları', 'voiceCoach', 'İhlalleri sesli okur'),
         ];
+      case 'asistan': {
+        if (experiment.active) return [el('p', { class: 'exp-lock', text: '🔒 Deney modu açıkken çarpışma asistanı ve hayalet araç kapalıdır.' })];
+        const src = el('div', { class: 'seg' });
+        for (const [v, t] of [['best', 'En iyi sürüş'], ['last', 'Önceki sürüş']] as const) {
+          const b = el('button', { class: s.ghostSource === v ? 'active' : '', text: t });
+          b.onclick = () => {
+            settings.update({ ghostSource: v });
+            redraw();
+          };
+          src.append(b);
+        }
+        return [
+          this.toggleRow('Ön çarpışma uyarısı', 'collisionWarning', 'Öndeki araca veya yayaya çarpma riski oluşunca uyarır'),
+          this.toggleRow('Otomatik acil fren', 'autoBrake', 'Çarpışma kaçınılmaz hale gelince aracı kendisi frenler. Müdahaleler raporda listelenir. Kalibrasyon ve tepki ölçen görevlerde kapalıdır'),
+          this.toggleRow('Hayalet araç', 'ghostCar', 'Aynı görevdeki ya da haritadan seçilen aynı rotadaki sürüşünüzü yarı saydam bir araç olarak gösterir'),
+          el('div', { class: 'field' }, [el('label', { text: 'Hayalet kaynağı' }), src, el('small', { class: 'muted', text: 'En iyi sürüş: önce yüksek puan, eşitlikte kısa süre. Kayıtlar yalnızca bu cihazda tutulur.' })]),
+          this.btn(`Hayalet kayıtlarını sil (${ghostCount()})`, 'ghost', () => {
+            clearGhosts();
+            redraw();
+          }),
+        ];
+      }
       case 'koc': {
         const hud = el('div', { class: 'seg' });
         for (const [v, t] of [['full', 'Tam'], ['minimal', 'Sade'], ['off', 'Kapalı']] as const) {
@@ -1084,6 +1146,7 @@ export class Screens {
         }),
       ]),
       cv,
+      el('div', { class: 'map-legend', html: '<span><i style="background:#e6cf9a"></i>Anayol</span><span><i style="background:#9ea3ab"></i>Tali yol</span><span><i style="background:#e53935"></i>Yol verilmesi gereken kavşak kolu</span>' }),
     ]);
     this.openOverlay(box, 'dim wide');
     cv.onclick = (e) => {
@@ -1172,9 +1235,9 @@ function helpHtml(): string {
 <div class="grid2">
 <div class="card"><h3>Amaç</h3><p>Sürüş Koçu, gerçek trafik kurallarına yakın bir şehirde <b>güvenli ve dikkatli sürüş alışkanlıklarını</b> ölçer. Her oturumun sonunda ayrıntılı bir rapor alırsın; profil oluşturduysan puanların <b>Sürücü Karnesi</b>'ne işlenir.</p>
 <ol><li><b>Kalibrasyon Programı</b> ile başla: kişisel sürüş stilin çıkarılır.</li><li><b>Beceri</b> görevleriyle zayıf yönlerini çalış (park, MSM, tepki).</li><li><b>Şehir</b>de serbest sür, görev panosundan (J) görev seç.</li></ol></div>
-<div class="card"><h3>Ayna → Sinyal → Manevra</h3><p>Şerit değiştirirken ve dönerken güvenli sıra:</p><ol><li>İç dikiz + ilgili yan ayna (${promptHtml('mirrorRear')}, ${promptHtml('mirrorL')}/${promptHtml('mirrorR')})</li><li>Sinyal (${promptHtml('signalL')}/${promptHtml('signalR')}) — en az 1–3 sn önce</li><li>Kör nokta: omuz kontrolü (${promptHtml('shoulder')} + ${promptHtml('mirrorL')}/${promptHtml('mirrorR')})</li><li>Manevra, sonra sinyali kapat</li></ol><p class="muted small">Dönüşlerde sinyal direksiyon düzelince kendiliğinden kapanır; şerit değişiminde kapatmak sana kalır.</p></div>
-<div class="card"><h3>Puanlama</h3><p>5 bileşen: <b>Güvenli sürüş %30</b> (çarpışma, ramak kala/TTC, takip mesafesi, ani manevralar, tepki) · <b>Kural %25</b> (hız, ışık, DUR, öncelik, yaya, sinyal, yön) · <b>Gözlem %20</b> (manevra öncesi ayna, omuz, ayna sıklığı, kavşak taraması) · <b>Araç hâkimiyeti %15</b> (jerk, konfor, direksiyon yön değiştirme) · <b>Görev & güzergâh %10</b>.</p><p>Ağır ihlaller toplam puana tavan koyar (ör. kırmızı ışık 72, ağır kaza 40, yayaya çarpma 20).</p></div>
-<div class="card"><h3>Trafik kuralları</h3><ul><li>Hız sınırları bölgeye göre değişir: sokak 30, cadde 50, şehir merkezi 40, okul/hastane/park çevresi 30, yaya öncelikli çarşı 20, bulvar 60–70, şehir dışı yollar 90, bölünmüş çevre yolu 110 (kavşak yaklaşımı 70, virajlar 90).</li><li>Bölünmüş yolda sağdan gidin, sollamayı soldan yapıp sağa dönün; emniyet şeridinde gidilmez, sağdan sollama yapılmaz.</li><li>Dönel kavşakta içerideki araç önceliklidir; çıkarken sağ sinyal verin.</li><li>Kavşağa yaklaşırken düz (kesintisiz) çizgide şerit değiştirilmez.</li><li>Sirenli ambulans/polis gelince sağa yanaşıp yavaşlayın.</li><li>Hastane ve okul bölgesinde korna çalınmaz.</li><li>Kırmızı ve kırmızı+sarıda geçilmez; sarıda güvenle durabiliyorsan dur.</li><li>DUR levhasında tam dur (0 km/h), yol ver levhasında ana yola öncelik ver.</li><li>Tek yönlü yollara girilmez levhasından girme.</li><li>Yaya geçidinde yayaya yol ver.</li><li>Takip mesafesi en az 2 sn (yağmurda 4 sn).</li><li>Gece ve yağmurda farlar açık.</li></ul></div>
+<div class="card"><h3>Ayna → Sinyal → Manevra</h3><p>Şerit değiştirirken ve dönerken güvenli sıra:</p><ol><li>İç dikiz + ilgili yan ayna (${promptHtml('mirrorRear')}, ${promptHtml('mirrorL')}/${promptHtml('mirrorR')})</li><li>Sinyal (${promptHtml('signalL')}/${promptHtml('signalR')}) — en az 1–3 sn önce</li><li>Kör nokta: omuz kontrolü (${promptHtml('shoulder')} + ${promptHtml('mirrorL')}/${promptHtml('mirrorR')})</li><li>Manevra, sonra sinyali kapat</li></ol><p>Aynaya sürekli değil <b>gerektiğinde</b> bak: kalkış, yavaşlama, şerit değişimi, dönüş, sollama, trafiğe katılma ve kavşak yaklaşımı öncesinde. Gereksiz sık ve uzun bakışlar puan düşürür.</p><p class="muted small">Dönüşlerde sinyal direksiyon düzelince kendiliğinden kapanır; şerit değişiminde kapatmak sana kalır.</p></div>
+<div class="card"><h3>Puanlama</h3><p>5 bileşen: <b>Güvenli sürüş %30</b> (çarpışma, ramak kala/TTC, takip mesafesi, ani manevralar, tepki) · <b>Kural %25</b> (hız, ışık, DUR, öncelik, yaya, sinyal, yön) · <b>Gözlem %20</b> (manevra öncesi ayna, omuz, gerektiğinde ayna, bakış disiplini, kavşak taraması) · <b>Araç hâkimiyeti %15</b> (jerk, konfor, direksiyon yön değiştirme) · <b>Görev & güzergâh %10</b>.</p><p>Ağır ihlaller toplam puana tavan koyar (ör. kırmızı ışık 72, ağır kaza 40, yayaya çarpma 20).</p></div>
+<div class="card"><h3>Trafik kuralları</h3><ul><li>Hız sınırları bölgeye göre değişir: sokak 30, cadde 50, şehir merkezi 40, okul/hastane/park çevresi 30, yaya öncelikli çarşı 20, bulvar 60–70, şehir dışı yollar 90, bölünmüş çevre yolu 110 (kavşak yaklaşımı 70, virajlar 90).</li><li>Bölünmüş yolda sağdan gidin, sollamayı soldan yapıp sağa dönün; emniyet şeridinde gidilmez, sağdan sollama yapılmaz.</li><li>Dönel kavşakta içerideki araç önceliklidir; çıkarken sağ sinyal verin.</li><li>Kavşağa yaklaşırken düz (kesintisiz) çizgide şerit değiştirilmez.</li><li>Sirenli ambulans/polis gelince sağa yanaşıp yavaşlayın.</li><li>Hastane ve okul bölgesinde korna çalınmaz.</li><li>Kırmızı ve kırmızı+sarıda geçilmez; sarıda güvenle durabiliyorsan dur.</li><li>DUR levhasında tam dur (0 km/h), yol ver levhasında ana yola öncelik ver.</li><li>Sarı baklava levha <b>anayol</b>da olduğunuzu gösterir. <b>Tali yol</b>dan çıkarken anayoldaki araçlara, sola dönerken karşıdan gelenlere yol verin. Bulunduğunuz yolun türü sol üstte, görev panelinin altında yazar.</li><li>Dönüş yasakları, mecburi yön, sollama yasağı ve park/duraklama yasağı levhalarına uyun; ihlaller puanı düşürür.</li><li>Tek yönlü yollara girilmez levhasından girme.</li><li>Yaya geçidinde yayaya yol ver.</li><li>Takip mesafesi hızın (km/h) yarısı kadar metre olmalı (50 km/h → 25 m), en az bir araç boyu; yağmurda %50 fazla.</li><li>Gece ve yağmurda farlar açık.</li></ul></div>
 </div>
 <div class="card">${keymapHtml()}</div>`;
 }

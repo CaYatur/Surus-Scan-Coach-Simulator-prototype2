@@ -5,7 +5,7 @@ export const COMPONENTS: Component[] = ['guvenlik', 'kural', 'tarama', 'puruzsuz
 export const COMPONENT_META: Record<Component, { title: string; weight: number; tip: string; color: string }> = {
   guvenlik: { title: 'Güvenli sürüş', weight: 0.3, tip: 'Çarpışma, ramak kala, takip mesafesi, ani manevralar', color: '#ef5350' },
   kural: { title: 'Trafik kurallarına uyum', weight: 0.25, tip: 'Hız, ışık, dur/yol ver, sinyal, yön, yaya önceliği', color: '#ffa726' },
-  tarama: { title: 'Gözlem', weight: 0.2, tip: 'Ayna / omuz kontrolü, dikiz sıklığı, kavşak taraması', color: '#42a5f5' },
+  tarama: { title: 'Gözlem', weight: 0.2, tip: 'Ayna / omuz kontrolü, gerektiğinde ayna, kavşak taraması', color: '#42a5f5' },
   puruzsuzluk: { title: 'Araç hâkimiyeti', weight: 0.15, tip: 'Sarsıntı (jerk), ivme, yanal g, direksiyon yön değiştirmeleri', color: '#66bb6a' },
   gorev: { title: 'Görev & güzergâh', weight: 0.1, tip: 'Hedefler, rota uyumu, zaman', color: '#ab47bc' },
 };
@@ -70,6 +70,15 @@ export type EventKind =
   | 'emergency_yield_ok'
   | 'stall'
   | 'zone_speeding'
+  | 'no_mirror_need'
+  | 'mirror_excess'
+  | 'mirror_long'
+  | 'yield_ok'
+  | 'turn_banned'
+  | 'overtake_banned'
+  | 'park_banned'
+  | 'fcw'
+  | 'aeb'
   | 'stopline_over';
 
 export type CoachEvent = {
@@ -119,7 +128,7 @@ export const EVENT_META: Record<EventKind, { label: string; component: Component
   lane_straddle: { label: 'Şerit çizgisi üzerinde seyir', component: 'kural', severity: 'info' },
   no_headlights: { label: 'Gece farlar kapalı', component: 'kural', severity: 'minor' },
   idle_attention: { label: 'Uzun girdi boşluğu (dikkat)', component: 'tarama', severity: 'info' },
-  mirror_neglect: { label: 'Uzun süre ayna kontrolü yok', component: 'tarama', severity: 'minor' },
+  mirror_neglect: { label: 'Çok uzun süre ayna kontrolü yok', component: 'tarama', severity: 'info' },
   junction_no_scan: { label: 'Kavşakta yan tarama yok', component: 'tarama', severity: 'minor' },
   junction_scan_ok: { label: 'Kavşak taraması yapıldı', component: 'tarama', severity: 'positive' },
   reaction: { label: 'Tepki süresi ölçümü', component: 'guvenlik', severity: 'info' },
@@ -142,6 +151,15 @@ export const EVENT_META: Record<EventKind, { label: string; component: Component
   stall: { label: 'Motor stop etti', component: 'puruzsuzluk', severity: 'minor' },
   zone_speeding: { label: 'Özel bölgede hız ihlali', component: 'kural', severity: 'major' },
   stopline_over: { label: 'Durma çizgisi aşıldı', component: 'kural', severity: 'minor' },
+  fcw: { label: 'Çarpışma uyarısı', component: 'guvenlik', severity: 'info' },
+  aeb: { label: 'Otomatik acil fren', component: 'guvenlik', severity: 'minor' },
+  yield_ok: { label: 'Geçiş hakkına uyuldu', component: 'kural', severity: 'positive' },
+  turn_banned: { label: 'Yasak dönüş / mecburi yöne uymama', component: 'kural', severity: 'major' },
+  overtake_banned: { label: 'Sollama yasağı ihlali', component: 'kural', severity: 'major' },
+  park_banned: { label: 'Yasak yerde durma / park', component: 'kural', severity: 'minor' },
+  no_mirror_need: { label: 'Gereken durumda ayna kontrolü yok', component: 'tarama', severity: 'info' },
+  mirror_excess: { label: 'Gereksiz sık ayna kontrolü', component: 'tarama', severity: 'minor' },
+  mirror_long: { label: 'Aynaya çok uzun bakış', component: 'tarama', severity: 'minor' },
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = {

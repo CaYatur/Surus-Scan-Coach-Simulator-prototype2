@@ -95,6 +95,10 @@ export class SignalController {
     else this.overrides.delete(k);
   }
 
+  clearOverrides() {
+    this.overrides.clear();
+  }
+
   update(dt: number) {
     this.t += dt;
     for (const p of this.plans.values()) {

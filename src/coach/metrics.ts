@@ -1,5 +1,7 @@
 import { clamp, mean, percentile, std } from '../core/math';
 import type { MonitorStats } from './monitor';
+import { emptyFollow, fmtGap, gapText } from './following';
+import { emptyNeeds, needBreakdown, needRate, scanDiscipline, type NeedKind } from './scan';
 import type { Sample } from './telemetry';
 import { COMPONENT_META, COMPONENTS, type CoachEvent, type Component } from './types';
 
@@ -47,6 +49,10 @@ export type StyleBaseline = {
   reaction: number;
   mirrorRate: number;
   signalLead: number;
+  /** Median gap / required gap (1 = exactly the rule). Optional: older profiles lack it. */
+  gapRatio?: number;
+  /** Share (%) of occasions with the right mirror check. Optional for older profiles. */
+  scanNeed?: number;
 };
 
 export function emptyBaseline(): StyleBaseline {
@@ -120,7 +126,10 @@ export function computeStyle(samples: Sample[], stats: MonitorStats, signalLeads
   const jerks: number[] = [];
   for (let i = 1; i < samples.length; i++) if (samples[i].kmh > 3) jerks.push((samples[i].accel - samples[i - 1].accel) * 10);
   const heads = samples.map((s) => s.headway).filter((h): h is number => h != null && h < 6);
+  const ratios = samples.filter((s) => s.gap != null && s.reqGap).map((s) => s.gap! / s.reqGap!);
   return {
+    gapRatio: ratios.length ? percentile(ratios, 50) : 0,
+    scanNeed: stats.needs ? (needRate(stats.needs) ?? 0) * 100 : 0,
     ready: moving.length > 150,
     sessions: 1,
     speedRatio: cruise.length ? mean(cruise.map((s) => s.kmh / s.limit)) : 0,
@@ -139,7 +148,10 @@ export function computeStyle(samples: Sample[], stats: MonitorStats, signalLeads
 export function blendBaseline(prev: StyleBaseline, obs: StyleBaseline, alpha = 0.25): StyleBaseline {
   if (!prev.ready) return { ...obs, sessions: 1 };
   const b = (a: number, o: number) => (o > 0 ? a * (1 - alpha) + o * alpha : a);
+  const bo = (a = 0, o = 0) => (a > 0 ? b(a, o) : o);
   return {
+    gapRatio: bo(prev.gapRatio, obs.gapRatio),
+    scanNeed: bo(prev.scanNeed, obs.scanNeed),
     ready: true,
     sessions: prev.sessions + 1,
     speedRatio: b(prev.speedRatio, obs.speedRatio),
@@ -207,14 +219,17 @@ export function computeSession(inp: ScoreInput): SessionResult {
     3
   );
   add('near_miss', 'guvenlik', 'Ramak kala (min TTC < 1.6 sn)', 100 - st.nearMiss * 22, `${st.nearMiss} olay · min TTC ${isFinite(st.minTTC) ? st.minTTC.toFixed(1) + ' sn' : '—'}`, 'Öndeki araca çarpma süresi (TTC) kritik eşiğin altına düştüğünde sayılır.', 2);
-  const headwayOk = st.followTime > 5 ? 1 - st.headwayBelow2 / st.followTime : 1;
+  const fs = st.follow ?? emptyFollow();
+  const hasFollow = st.followTime > 5 && fs.reqSum > 0;
+  const gapOk = hasFollow ? 1 - fs.below / st.followTime : 1;
   add(
     'headway',
     'guvenlik',
-    'Takip mesafesi (2 sn kuralı)',
-    st.followTime > 5 ? headwayOk * 100 - (st.headwayBelow1 / st.followTime) * 40 : null,
-    st.followTime > 5 ? `%${Math.round(headwayOk * 100)} güvenli · min ${st.minHeadway.toFixed(1)} sn` : 'araç takibi yok',
-    inp.wet ? 'Islak zeminde en az 4 sn takip mesafesi önerilir.' : 'Öndeki araçla en az 2 saniyelik mesafe bırakın.',
+    'Takip mesafesi (hızın yarısı, metre)',
+    hasFollow ? gapOk * 100 - (fs.critical / st.followTime) * 40 : null,
+    hasFollow ? `%${Math.round(gapOk * 100)} güvenli · en yakın ${gapText(fs.minGap, fs.minRequired)}` : 'araç takibi yok',
+    (hasFollow ? `Ortalama ${fmtGap(fs.gapSum / st.followTime)} m, ortalama gerekli ${fmtGap(fs.reqSum / st.followTime)} m. ` : '') +
+      (inp.wet ? 'Islak zeminde gereken mesafe hızın yarısının 1,5 katıdır.' : 'Gereken mesafe (m) = hız (km/h) ÷ 2, en az bir araç boyu.'),
     2
   );
   const hardRate = perKm(st.hardBrake * 1 + st.hardAccel * 0.5 + st.harshCorner * 0.8);
@@ -230,7 +245,9 @@ export function computeSession(inp: ScoreInput): SessionResult {
   add('red_light', 'kural', 'Trafik ışıkları', st.signalsPassed + st.redLights > 0 ? 100 - st.redLights * 45 - count('yellow_risky') * 12 - count('stopline_over') * 6 : null, `${st.signalsPassed} ışıklı kavşak · ${st.redLights} kırmızı`, 'Kırmızıda geçiş ağır ihlaldir.', 2);
   const ss = st.stopSigns;
   add('stop_sign', 'kural', 'DUR levhası', ss.total ? (ss.full / ss.total) * 100 - count('stop_ignored') * 20 : null, ss.total ? `${ss.full}/${ss.total} tam duruş` : 'DUR levhası yok', 'DUR levhasında tekerlekler tamamen durmalıdır.', 1.5);
-  add('right_of_way', 'kural', 'Geçiş hakkı & yaya', 100 - count('yield_fail') * 35 - st.pedConflicts * 40, `${count('yield_fail')} öncelik · ${st.pedConflicts} yaya ihlali · ${st.pedYielded} yol verme`, 'Yaya geçidinde ve ana yol trafiğinde öncelik kuralları.', 2);
+  add('right_of_way', 'kural', 'Geçiş hakkı & yaya', 100 - count('yield_fail') * 35 - st.pedConflicts * 40, `${count('yield_fail')} öncelik · ${st.pedConflicts} yaya ihlali · ${st.pedYielded} yol verme`, (st.priority?.total ? `${st.priority.total} öncelikli kavşak geçişi. ` : '') + 'Tali yoldan anayola çıkarken, sola dönerken ve yaya geçidinde öncelik kuralları.', 2);
+  const sr = st.signRules;
+  if (sr && (sr.seen || sr.violations)) add('sign_rules', 'kural', 'Trafik levhalarına uyum', 100 - count('turn_banned') * 35 - count('overtake_banned') * 35 - count('park_banned') * 15, `${sr.seen} levha · ${sr.violations} ihlal`, 'Dönüş yasakları, mecburi yön, sollama ve park/duraklama yasakları.', 1.5);
   const man = st.turns.total + st.laneChanges.total;
   const sig = st.turns.signaled + st.laneChanges.signaled;
   add('signals', 'kural', 'Sinyal kullanımı', man ? pct(sig, man) * 100 - count('wrong_signal') * 10 : null, man ? `${sig}/${man} manevrada sinyal` : 'manevra yok', 'Dönüş ve şerit değişimlerinden önce sinyal.', 2);
@@ -271,8 +288,14 @@ export function computeSession(inp: ScoreInput): SessionResult {
   const manM = lcM.total + tnM.total;
   add('mirror_before', 'tarama', 'Manevra öncesi ayna', manM ? pct(lcM.mirror + tnM.mirror, manM) * 100 : null, manM ? `${lcM.mirror + tnM.mirror}/${manM} manevra` : 'manevra yok', 'Şerit değişimi/dönüşten önceki 6 sn içinde ilgili ayna kontrolü.', 2.5);
   add('shoulder', 'tarama', 'Kör nokta (omuz) kontrolü', lcM.total ? pct(lcM.shoulder, lcM.total) * 100 : null, lcM.total ? `${lcM.shoulder}/${lcM.total} şerit değişimi` : 'şerit değişimi yok', 'Şerit değiştirmeden önce omuz üzerinden bakış.', 1.5);
-  const rate = inp.mirrorRate;
-  add('mirror_rate', 'tarama', 'Ayna kontrol sıklığı', movingTime > 30 ? clamp(rate / 6, 0, 1) * 100 - Math.max(0, inp.maxMirrorGap - 30) * 1.2 : null, `${rate.toFixed(1)} /dk · en uzun ara ${inp.maxMirrorGap.toFixed(0)} sn`, 'Önerilen: her 5–8 sn\'de bir dikiz/yan ayna.', 2);
+  const nd = st.needs ?? emptyNeeds();
+  const extraKinds: NeedKind[] = ['start', 'brake', 'merge', 'junction'];
+  const exT = extraKinds.reduce((s, k) => s + nd.byKind[k].total, 0);
+  const exOk = extraKinds.reduce((s, k) => s + nd.byKind[k].ok, 0);
+  const allNeed = needRate(nd);
+  const disc = scanDiscipline(nd);
+  add('mirror_need', 'tarama', 'Gerektiğinde ayna kontrolü', exT ? (exOk / exT) * 100 : null, exT ? `${exOk}/${exT} durum` : 'değerlendirilecek durum yok', exT ? needBreakdown(nd, extraKinds) : 'Kalkış, yavaşlama, trafiğe katılma ve kavşak yaklaşımı öncesi kontrol.', 2);
+  add('mirror_discipline', 'tarama', 'Ayna bakış disiplini', movingTime > 30 || nd.excess + nd.long > 0 ? disc : null, `${nd.excess} gereksiz · ${nd.long} uzun bakış`, 'Gereksiz sık ve 2,5 sn\'den uzun ayna bakışları puan düşürür.', 1);
   const js = st.junctionScans;
   add('junction_scan', 'tarama', 'Kavşak taraması', js.total ? pct(js.ok, js.total) * 100 : null, js.total ? `${js.ok}/${js.total} kavşak` : 'kontrolsüz kavşak yok', 'DUR/Yol ver kavşaklarında girmeden önce sol-sağ kontrol.', 1.5);
   add('attention', 'tarama', 'Dikkat proxy\'si (girdi boşluğu)', 100 - st.idleGaps * 12, `${st.idleGaps} uzun boşluk`, 'Klavye/kol hareketsizliği — klinik dikkat ölçümü değildir.', 0.6);
@@ -344,7 +367,10 @@ export function computeSession(inp: ScoreInput): SessionResult {
   const TIP: Record<string, string> = {
     collisions: 'Çarpışmalardan kaçınmak için hızınızı düşürün ve takip mesafesini artırın.',
     near_miss: 'Öndeki aracın fren lambalarını erken fark edin; ayağınızı gazdan erken çekin.',
-    headway: 'Öndeki araç bir sabit noktayı geçtiğinde "bin bir, bin iki" sayın — 2 saniyeden önce aynı noktaya varmayın.',
+    mirror_need: "Aynaya sürekli değil, gerektiğinde bakın: kalkmadan, yavaşlamadan, trafiğe katılmadan ve kavşağa yaklaşmadan önce.",
+    mirror_discipline: "Ayna bakışları kısa olsun (1–2 sn). Gereksiz yere sık bakmak dikkati yoldan alır.",
+    sign_rules: "Kavşağa yaklaşırken yasak ve mecburi yön levhalarını okuyun; navigasyon bu yasaklara uygun rota çizer.",
+    headway: "Öndeki araçla aranızda hızınızın yarısı kadar metre bırakın (50 km/h → 25 m, 90 km/h → 45 m).",
     hard_events: 'Frene ve gaza kademeli basın; trafiği uzaktan okuyarak ani manevralardan kaçının.',
     reaction: 'Bakışınızı yolun 10–15 sn ilerisinde tutun; tehlikeyi erken görmek tepkiyi hızlandırır.',
     speed: 'Hız levhalarını takip edin; okul bölgesinde 30 km/h sınırına özellikle dikkat edin.',
@@ -376,17 +402,17 @@ export function computeSession(inp: ScoreInput): SessionResult {
     fat_srr: 'Direksiyon düzeltmeleri sıklaştıysa tempo düşün ve 15–20 dakikada bir kısa mola planlayın.',
     fat_speed: 'Hızınız dalgalanıyorsa seyir kontrolünü erken kurun; yorgunlukta gaz ayağı kararsızlaşır.',
     fat_reaction: 'Tepki uzadıysa takip mesafesini açın ve sürüşü bölün; 1 saniyenin üstü gecikme işaretidir.',
-    fat_scan: 'Ayna araları uzadıysa her 5–8 saniyede bir kısa dikiz bakışıyla ritmi geri kurun.',
+    fat_scan: "Gereken durumlarda aynayı atlamaya başladıysanız mola vermeyi düşünün.",
     fat_idle: 'Eller ve pedallar uzun süre susuyorsa dikkat dağılmıştır; oturuşu ve bakışı yenileyin.',
     fat_time: 'Uzun süre aralıksız sürmeyin. 2 saat dolmadan, tercihen 90 dakikada bir mola verin.',
     agg_speed: 'Sınırın üstünde gitmek en sık agresif davranış. Levha değişince gazı hemen bırakın.',
     agg_harsh: 'Sert gaz, fren ve virajı azaltın: trafiği erken okuyup kademeli pedal kullanın.',
-    agg_tail: 'Öndeki araca yapışmayın. 2 saniye kuralı agresif takibin panzehiridir.',
+    agg_tail: "Öndeki araca yapışmayın. Hızın yarısı kadar metre kuralı agresif takibin panzehiridir.",
     agg_weave: 'Şerit değişimini seyrek ve sinyalli yapın; zikzak hem kural hem risk puanını düşürür.',
     agg_miss: 'Ramak kala olayında hızı kesin ve mesafeyi açın; TTC 2 saniyenin altına inmesin.',
     agg_hostility: 'Kırmızı, korna ve yol vermeme “acele”nin değil ihlalin işaretidir. Bir ışık bekleyin.',
-    foc_mirror: 'Odak, yola kilitlenmek değildir. Her 5–8 saniyede bir aynayı tarayın.',
-    foc_gap: 'Uzun bakışsız aralar zihnin yoldan koptuğunu gösterir. Arayı 15 saniyenin altında tutun.',
+    foc_mirror: "Odak, yola kilitlenmek değildir. Kalkış, yavaşlama, manevra ve kavşak öncesinde aynaya bakın.",
+    foc_gap: "Aynaya kısa ve gerektiğinde bakın; gözünüz çoğunlukla yolda olsun.",
     foc_junction: 'Kavşakta sol-sağ-sol bakmadan girmeyin; bu, odağın dışarıda olduğunu kanıtlar.',
     foc_before: 'Her manevradan önce ilgili aynaya bakın. Bakmadan yapılan iş, odak kaçırır.',
     foc_reaction: 'Tehlikeyi geç görmek odağın daraldığını gösterir. Bakışı 10–15 sn ileriye taşıyın.',
@@ -395,9 +421,12 @@ export function computeSession(inp: ScoreInput): SessionResult {
     foc_lane: 'Şerit ortasından kaymak, bakışın içeri döndüğünün araçtaki karşılığıdır.',
   };
   const ADVICE: Record<string, string> = {
-    collisions: 'Çarpışma puanı, araç, nesne ve yaya temaslarını ayrı ayrı sayar; yaya teması tek başına puanı tabana çeker. Bir sonraki sürüşte hızı görüş mesafenize göre seçin ve öndeki aracı “bin bir, bin iki” ile takip edin. Dar sokakta aynayı ve omzu manevradan önce kullanın; çarpmadan kaçınmak fren gücünden çok erken fark etmektir.',
+    collisions: 'Çarpışma puanı, araç, nesne ve yaya temaslarını ayrı ayrı sayar; yaya teması tek başına puanı tabana çeker. Bir sonraki sürüşte hızı görüş mesafenize göre seçin ve öndeki araçla hızınızın yarısı kadar metre mesafe bırakın. Dar sokakta aynayı ve omzu manevradan önce kullanın; çarpmadan kaçınmak fren gücünden çok erken fark etmektir.',
     near_miss: 'TTC, öndeki araca mevcut hız farkıyla kaç saniyede çarpacağınızı söyler. 1,6 saniyenin altı “ramak kala” sayılır. Fren lambasını görür görmez gazı bırakın, mesafeyi 2 saniyenin üstüne çıkarın. Yağmurda eşiği daha erken, en az 4 saniye mesafe olarak düşünün.',
-    headway: 'Takip puanı, bir aracı izlediğiniz sürenin ne kadarında 2 saniyenin üstünde kaldığınızı ölçer; 1 saniyenin altı ayrıca cezalandırılır. Öndeki araç bir direği geçince “bin bir, bin iki” deyin, siz o direğe daha erken varmayın. Islak zeminde aynı sayımı dörde çıkarın.',
+    mirror_need: "Bu puan, kalkış, yavaşlama, trafiğe katılma ve kavşak yaklaşımı durumlarının ne kadarında önceden ayna kontrolü yapıldığını ölçer. Şerit değişimi, sollama ve dönüşler “Manevra öncesi ayna” satırında puanlanır. Amaç sabit bir ritim değil, ihtiyaç anında kontroldür.",
+    mirror_discipline: "Hiçbir manevra, yavaşlama veya kavşakla ilişkili olmayan bakışlardan dakikada 6 tanesi serbesttir; fazlası gereksiz sayılır. Sürüş sırasında 2,5 saniyeyi aşan her ayna bakışı da uzun bakış olarak düşülür.",
+    sign_rules: "Sola/sağa/U dönüşü yasakları, mecburi yön, sollama yasağı ve park/duraklama yasağı levhaları denetlenir. Yasak bir dönüşü kaçırdıysanız devam edin; navigasyon yeni bir rota çizer.",
+    headway: "Takip puanı, bir aracı izlediğiniz sürenin ne kadarında gereken mesafeyi koruduğunuzu ölçer. Gereken mesafe, km/h cinsinden hızınızın yarısı kadar metredir ve hiçbir zaman bir araç boyundan az olamaz. Islak zeminde bu mesafeyi %50 artırın. Gerekenin yarısının altına inmek ayrıca cezalandırılır.",
     hard_events: 'Sert fren, sert gaz ve sert viraj kilometreye bölünür; kısa yolda tek bir panik freni puanı olduğundan fazla düşürmesin diye. Trafiği 10–15 saniye ileriden okuyun, duracağınız yeri erken seçin ve pedala kademeli yük bindirin. Viraja girmeden yavaşlayın, virajın içinde frene asılmayın.',
     reaction: 'Tepki süresi, uyarı ile frene gidiş arasındaki zamandır. 0,7–1,0 sn iyi bir aralıktır; 1,2 sn üstü gecikme sayılır. Bakışı kaputun hemen önünden kaldırıp yolun ilerisine taşıyın. Yorgunsanız mesafe açmak, refleks beklemekten daha güvenlidir.',
     speed: 'Puan, hareket sürenizin ne kadarında toleranslı sınırın içinde kaldığınıza bakar. Okul, hastane ve çarşıda tolerans yalnızca 3 km/h’tır. Levha veya bölge değişince gazı hemen bırakın; “biraz üstü” bu ölçümde birikimli süre olarak yazılır.',
@@ -429,17 +458,17 @@ export function computeSession(inp: ScoreInput): SessionResult {
     fat_srr: 'Direksiyon yön değiştirme oranı, uykululukla birlikte artan büyük düzeltmeleri yakalar (saha çalışmalarında yaklaşık 6° eşiği en duyarlı bulunan aralıktadır; burada yaklaşık 3° üstü dönüşler sayılır). Sık düzeltme, şeridi geç fark ettiğinizi gösterir. Düz yolda oran yükseliyorsa bakışı uzağa alın ve sürüşü bölün.',
     fat_speed: 'Hızın standart sapması, alkol ve yorgunluk çalışmalarında şerit sapmasıyla birlikte bozulan ikinci uzun vadeli ölçüdür. Kavşak dışı seyirde hızınız bir inip bir çıkıyorsa gaz ayağı artık otomatik değildir. Bir seyir hızı seçin; tutamıyorsanız mola zamanı gelmiştir.',
     fat_reaction: 'Uykululuk ve zihin dağınıklığı, ani olaya gidiş süresini uzatır. 0,9 saniyenin üstü bu ölçekte kırılmaya başlar. Tek bir yavaş tepki yorgunluk teşhisi değildir; mesafe açmak ve süreyi kısaltmak ise her zaman işe yarar.',
-    fat_scan: 'Yorulunca bakış yolun ortasına daralır, ayna taraması seyrekleşir. Dakikadaki ayna sayısı ve en uzun bakışsız ara bu daralmayı vekil olarak okur. Ritmi 5–8 saniyede bir kısa bakışa geri çekin. Bu bir göz izleyici değildir.',
+    fat_scan: "Yorgunlukta bakış yolun ortasına daralabilir ve gereken ayna kontrolleri atlanır. Bu satır, ayna gerektiren durumların ne kadarında kontrol yapıldığını vekil olarak okur. Bu bir göz izleyici değildir.",
     fat_idle: 'Uzun girdi boşluğu, ellerin ve ayakların sürüşü bırakıp “akışa” geçtiği anları sayar. Düz yolda bir miktar sükunet normaldir; üst üste boşluklar ise uyanıklığın düştüğünü düşündürür. Boşluk hissedince aynaya bakın ve oturuşu değiştirin.',
     fat_time: 'Süre tek başına yorgunluk değildir; zaman-görev etkisi ancak diğer belirtilerle birlikte anlam kazanır ve bu yüzden düşük ağırlıklıdır. Yaklaşık 15 dakikadan sonra puan yavaşça kırılır. 90 dakika dolmadan mola vermek, puanı kovalamaktan daha doğru bir kuraldır.',
     agg_speed: 'NHTSA hızı ölümlü kazalardaki en büyük agresif davranış olarak sayar. Bu ölçüm, toleransın üstünde geçen süreye ve aşırı aşımın payına bakar. Levha düşünce gazı aynı anda bırakın. “Akışa uydum” gerekçesi süreyi silmez.',
     agg_harsh: 'Telematik skorları sert gaz, sert fren ve sert virajı kilometreye böler; çünkü agresiflik bir olayın şiddeti kadar sıkılığıdır. Öndeki trafiği erken okuyup pedalı kademeli kullanın. Virajı frenle değil, girmeden önceki hızla çözer.',
-    agg_tail: 'AAA ve OSHA yakın takibi temel agresif davranış sayar; sigorta verisinde sert fren de çoğu zaman bunun gölgesidir. 1 saniyenin altındaki takip ayrıca ağır kırılır. “Bin bir, bin iki” bitmeden öndeki aracın geçtiği noktaya varmayın.',
+    agg_tail: "AAA ve OSHA yakın takibi temel agresif davranış sayar; sigorta verisinde sert fren de çoğu zaman bunun gölgesidir. Gereken mesafenin (hızın yarısı kadar metre) yarısının altındaki takip ayrıca ağır kırılır.",
     agg_weave: 'Şeritler arasında sık geçiş ve zikzak, NHTSA’nın “tehlikeli şekilde araç kullanma” tanımına girer. Her değişim sinyalli, aynalı ve gerekli olsun. Kilometrede dörtten fazla şerit değişimi bu ölçekte “acele” olarak okunur.',
     agg_miss: 'Düşük çarpma süresi, agresif mesafenin sonucudur. 1,6 saniye altı ramak kala sayılır; 2 saniyenin altı da puanı törpüler. Olaydan sonra hızı kesin, mesafeyi açın ve bir sonraki araca aynı hatayla yapışmayın.',
     agg_hostility: 'Kırmızı ışık, yol vermeme, yasak yerde korna ve sağdan sollama, aceleciliğin kurallara çarptığı yerdir. Bunlar güvenlik ekseninde de durur; burada özellikle “diğer yol kullanıcısına yüklenen” davranış olarak okunur. Bir ışık veya bir korna, varış süresini değiştirmez.',
-    foc_mirror: 'Zihin dağınıklığında bakış yolun merkezine daralır ve ayna taraması düşer (He ve arkadaşları). Dakikada yaklaşık altı kısa bakış, bu simülasyondaki hedef ritmdir. Ayna, düşünceyi yola geri çağıran en kolay çapadır.',
-    foc_gap: 'En uzun bakışsız ara, odağın koptuğu en kötü pencereyi gösterir. 15 saniyeden sonra puan kırılır; 30 saniye ciddi bir boşluktur. Ara uzadığında iç dikize bir bakış yeter, başı yoldan çevirmeyin.',
+    foc_mirror: "Zihin dağınıklığında bakış yolun merkezine daralır ve ayna taraması düşer (He ve arkadaşları). Bu satır, ayna kontrolü gerektiren durumların ne kadarında doğru kontrolün yapıldığını ölçer.",
+    foc_gap: "Gereksiz sık ya da 2,5 saniyeden uzun ayna bakışları dikkati öndeki yoldan koparır. Dakikada 6'ya kadar serbest bakış serbesttir; fazlası ve uzun bakışlar puan düşürür.",
     foc_junction: 'Kavşak taraması, dikkatin dış dünyaya dönük olduğunu gösteren aktif bir iştir. Sol-sağ-sol bakmadan girilen her DUR veya yol ver, “gördüm sandım” hatalarının kaynağıdır. Durunca taramayı bitirmeden kalkmayın.',
     foc_before: 'Manevra öncesi ayna, odağın niyetle birlikte hareket edip etmediğini ölçer. Şerit veya dönüşten önceki 6 saniyede bakılmadıysa o iş otomatik yapılmıştır. Sırayı sesli kurun: ayna, sinyal, manevra.',
     foc_reaction: 'Zihin dağınıklığı ani olaya gecikmeli gider (Yanko ve Spalek). 0,75 saniyenin üstü bu odak ölçeğinde kırılmaya başlar. Bakışı kaputtan kaldırıp yolun 10–15 saniye ilerisine koyun; tehlike o zaman erken görünür.',
@@ -520,10 +549,10 @@ export function computeSession(inp: ScoreInput): SessionResult {
     ),
     insightRow(
       'fat_scan',
-      'Tarama seyrelmesi',
-      movingTime > 40 ? clamp(inp.mirrorRate / 5, 0, 1) * 55 + clamp(1 - Math.max(0, inp.maxMirrorGap - 18) / 45, 0, 1) * 45 : null,
-      movingTime > 40 ? `${inp.mirrorRate.toFixed(1)} /dk · ara ${inp.maxMirrorGap.toFixed(0)} sn` : 'süre kısa',
-      'Ayna ritmi düşüp aralar uzadıkça bakış yola daralmış sayılır.',
+      'Atlanan ayna kontrolleri',
+      nd.total >= 2 ? allNeed! * 100 : null,
+      nd.total >= 2 ? `${nd.ok}/${nd.total} durum` : 'az veri',
+      'Gereken durumlarda atlanan ayna kontrolleri.',
       1.5
     ),
     insightRow('fat_idle', 'Kontrol sessizliği', 100 - st.idleGaps * 16, `${st.idleGaps} uzun boşluk`, 'Eller ve pedallarda uzun hareketsizlik.', 1),
@@ -536,7 +565,6 @@ export function computeSession(inp: ScoreInput): SessionResult {
       0.5
     ),
   ];
-  const follow = st.followTime > 5;
   const aggRows = [
     insightRow(
       'agg_speed',
@@ -557,9 +585,9 @@ export function computeSession(inp: ScoreInput): SessionResult {
     insightRow(
       'agg_tail',
       'Yakın takip',
-      follow ? 100 - (st.headwayBelow1 / st.followTime) * 140 - (st.headwayBelow2 / st.followTime) * 35 : null,
-      follow ? `1 sn altı %${Math.round((st.headwayBelow1 / st.followTime) * 100)} · min ${st.minHeadway.toFixed(1)} sn` : 'takip yok',
-      'İzleme süresinde 2 sn ve 1 sn kurallarının kırılması.',
+      hasFollow ? 100 - (fs.critical / st.followTime) * 140 - (fs.below / st.followTime) * 35 : null,
+      hasFollow ? `çok yakın %${Math.round((fs.critical / st.followTime) * 100)} · ${gapText(fs.minGap, fs.minRequired)}` : 'takip yok',
+      'Gereken mesafenin (hızın yarısı, metre) altında geçen süre.',
       1.8
     ),
     insightRow(
@@ -591,18 +619,18 @@ export function computeSession(inp: ScoreInput): SessionResult {
   const focRows = [
     insightRow(
       'foc_mirror',
-      'Ayna ritmi',
-      movingTime > 30 ? clamp(inp.mirrorRate / 6, 0, 1) * 100 : null,
-      movingTime > 30 ? `${inp.mirrorRate.toFixed(1)} /dk` : 'süre kısa',
-      'Dakikada yaklaşık 6 kısa bakış hedef alınır.',
+      'Gerektiğinde ayna',
+      allNeed != null ? allNeed * 100 : null,
+      allNeed != null ? `${nd.ok}/${nd.total} durum` : 'durum yok',
+      'Ayna gerektiren durumlarda doğru kontrol oranı.',
       2
     ),
     insightRow(
       'foc_gap',
-      'En uzun bakışsız ara',
-      movingTime > 30 ? 100 - Math.max(0, inp.maxMirrorGap - 15) * 1.8 : null,
-      movingTime > 30 ? `${inp.maxMirrorGap.toFixed(0)} sn` : 'süre kısa',
-      '15 saniyeden uzun aralar odağın koptuğu penceredir.',
+      'Bakış disiplini',
+      movingTime > 30 || nd.excess + nd.long > 0 ? disc : null,
+      `${nd.excess} gereksiz · ${nd.long} uzun`,
+      'Gereksiz sık ve uzun ayna bakışları.',
       1.6
     ),
     insightRow(
@@ -654,7 +682,7 @@ export function computeSession(inp: ScoreInput): SessionResult {
       title: 'Yorgunluk belirtisi',
       score: weigh(fatRows),
       color: '#26c6da',
-      tip: `100, az belirti demektir. Şerit sapması, direksiyon düzeltmesi, hız dalgalanması, tepki ve tarama seyrelmesinden okunur.${evidence}`,
+      tip: `100, az belirti demektir. Şerit sapması, direksiyon düzeltmesi, hız dalgalanması, tepki ve atlanan ayna kontrollerinden okunur.${evidence}`,
       note: 'Göz kapağı (PERCLOS) ölçülmez. NHTSA araç-içi uykululuk çalışması ve direksiyon yön değiştirme araştırmalarına göre şerit sapması ile sık düzeltme esas alındı.',
       rows: fatRows,
     },
@@ -672,7 +700,7 @@ export function computeSession(inp: ScoreInput): SessionResult {
       title: 'Odak puanı',
       score: weigh(focRows),
       color: '#7e57c2',
-      tip: `100, sürüşe dönük dikkat demektir. Ayna ritmi, bakışsız ara, kavşak taraması, manevra öncesi bakış ve tepki süresinden okunur.${evidence}`,
+      tip: `100, sürüşe dönük dikkat demektir. Gerektiğinde ayna, bakış disiplini, kavşak taraması, manevra öncesi bakış ve tepki süresinden okunur.${evidence}`,
       note: 'Zihin dağınıklığı çalışmalarında bakışın yola daralması, ayna taramasının düşmesi ve tepkinin uzaması birlikte görülür. Göz izleyici olmadığı için tarama tuşları ve kafa takibi vekil olarak kullanılır.',
       rows: focRows,
     },

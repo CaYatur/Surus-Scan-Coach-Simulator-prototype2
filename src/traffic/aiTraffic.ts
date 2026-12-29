@@ -6,6 +6,7 @@ import type { Connector, Lane, RoadNetwork, RoadNode } from '../world/roadNetwor
 import type { Path } from '../world/path';
 import type { SignalController } from './signals';
 import { VehicleRenderer, type VehicleVisual } from './vehicleRenderer';
+import { ruleAt } from '../world/roadRules';
 
 export type PlayerInfo = { x: number; z: number; heading: number; speed: number; length: number; width: number };
 
@@ -307,6 +308,32 @@ export class AITraffic {
     this.rng = mulberry32(seed);
   }
 
+  /** Put a scripted car on a given lane (missions). */
+  spawnAt(lane: Lane, s: number, speedFactor = 0.8, type: CarType = 'sedan'): AICar | null {
+    if (s < 2 || s > lane.path.length - 4) return null;
+    const car = this.spawnOn(lane, s, (lane.limit / 3.6) * speedFactor, type);
+    if (car) car.next = lane.outs.find((c) => c.turn === 'S') ?? car.next;
+    return car;
+  }
+
+  /** Scripted cut-in: move straight into a neighbouring lane without the usual safety check. */
+  forceLaneChange(c: AICar, target: Lane) {
+    if (!c.lane || c.lane === target || c.lane.edge !== target.edge) return;
+    c.lcTarget = null;
+    c.latOff = (target.index - c.lane.index) * target.width;
+    c.lcSignal = target.index > c.lane.index ? 'left' : 'right';
+    c.lane = target;
+    c.path = target.path;
+    c.next = target.outs.find((o) => o.turn === 'S') ?? this.chooseNext(target);
+    c.lcCooldown = 60;
+  }
+
+  remove(c: AICar) {
+    const i = this.cars.indexOf(c);
+    if (i >= 0) this.cars.splice(i, 1);
+    this.trailerColors.delete(c.id);
+  }
+
   /** Put a car in the player's lane ahead (used by missions / surprise events). */
   spawnAhead(player: PlayerInfo, dist: number, speedFactor = 0.7, type?: CarType): AICar | null {
     const near = this.net.nearestLane(player.x, player.z, player.heading, 8);
@@ -490,6 +517,8 @@ export class AITraffic {
       c.cleared = true;
       return Infinity;
     }
+    // Left turn off a priority road yields to oncoming through traffic
+    if (ctl === 'none' && node.priority && c.next?.turn === 'L' && dist < 12 && c.stuck < 15 && this.oncomingBusy(node, lane, player)) return dist;
     return Infinity;
   }
 
@@ -512,7 +541,7 @@ export class AITraffic {
     const dx = player.x - node.x;
     const dz = player.z - node.z;
     const pd = Math.hypot(dx, dz);
-    if (pd < 26 + Math.abs(player.speed) * 2 && Math.abs(player.speed) > 1 && Math.abs(angleDiff(player.heading, lane.heading)) > 0.4) return true;
+    if (pd < 26 + Math.abs(player.speed) * (node.priority ? 3.5 : 2) && Math.abs(player.speed) > 1 && Math.abs(angleDiff(player.heading, lane.heading)) > 0.4) return true;
     for (const c of this.cars) {
       if (c.conn && c.conn.node === node) return true;
       if (!c.lane || c.lane.endNode !== node || c.lane.arm === lane.arm) continue;
@@ -615,7 +644,7 @@ export class AITraffic {
     }
     // 2) overtake a slower vehicle on the left (lorries stay in the right lanes)
     const maxIndex = c.heavy && e.cls === 'highway' ? Math.min(1, lanes.length - 1) : lanes.length - 1;
-    if (!target && !em && lane.index < maxIndex && lead.gap < 60 && lead.v < desired - 2.5) {
+    if (!target && !em && lane.index < maxIndex && !ruleAt(this.net.rules, e, lane.dir, c.s, 'noOvertake') && lead.gap < 60 && lead.v < desired - 2.5) {
       const L = lanes[lane.index + 1];
       const n = this.neighbour(c, L, c.s, player);
       if (n.ahead.gap > lead.gap + 15 && this.safeToEnter(c, L, player)) target = L;

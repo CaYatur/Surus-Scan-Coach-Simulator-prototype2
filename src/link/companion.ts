@@ -32,6 +32,15 @@ const KIND_ICON: Partial<Record<EventKind, string>> = {
   red_light: '🚦',
   yellow_risky: '🚦',
   stopline_over: '🚦',
+  fcw: '⚠️',
+  aeb: '🛑',
+  yield_ok: '🔶',
+  turn_banned: '🚫',
+  overtake_banned: '🚫',
+  park_banned: '🅿️',
+  no_mirror_need: '🪞',
+  mirror_excess: '🪞',
+  mirror_long: '🪞',
   stop_rolling: '🛑',
   stop_ignored: '🛑',
   stop_full: '🛑',
@@ -352,7 +361,7 @@ export class Companion {
 
     const conn = el('div', { class: 'cmp-conn' }, [el('i'), el('span', { text: 'Bağlı değil' })]);
     const top = el('header', { class: 'cmp-top' }, [
-      el('div', { class: 'cmp-brand', html: '<span class="cmp-logo">◎</span><div><b>CANLI KOÇ</b><small>Sürüş Koçu · ikinci ekran</small></div>' }),
+      el('div', { class: 'cmp-brand', html: '<span class="cmp-logo">◎</span><div><b>Canlı Koç</b><small>Sürüş Koçu · ikinci ekran</small></div>' }),
       conn,
     ]);
 
@@ -581,7 +590,7 @@ export class Companion {
       return `<div class="cmp-comp"><span>${esc(meta.title)}</span><div class="cmp-bar"><i style="width:${v ?? 0}%;background:${meta.color}"></i></div><b>${v ?? '—'}</b></div>`;
     }).join('');
     u.stats.innerHTML = t
-      ? `<span>📍 ${t.km.toFixed(1)} km</span><span>🪞 ${t.mirrorRate.toFixed(1)} ayna/dk</span><span>🕑 ${mmss(t.t)}</span>`
+      ? `<span>📍 ${t.km.toFixed(1)} km</span><span>🪞 ${t.scanNeed != null ? (t.scanNeed ? `${t.scanOk ?? 0}/${t.scanNeed} kontrol` : '— kontrol') : `${t.mirrorRate.toFixed(1)} ayna/dk`}</span><span>🕑 ${mmss(t.t)}</span>`
       : '';
   }
 

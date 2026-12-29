@@ -1,3 +1,21 @@
+import { rulesAt } from './roadRules';
+import { destFor, localizeBoard, upper } from './provinces';
+
+/** Shift a grass texture towards a regional ground colour, keeping its detail. */
+function tintGround(tex: THREE.Texture, color: string, mix: number) {
+  const c = tex.image as HTMLCanvasElement;
+  const g = c.getContext('2d')!;
+  g.save();
+  g.globalAlpha = mix;
+  g.globalCompositeOperation = 'color';
+  g.fillStyle = color;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-over';
+  g.globalAlpha = mix * 0.6;
+  g.fillRect(0, 0, c.width, c.height);
+  g.restore();
+  tex.needsUpdate = true;
+}
 import * as THREE from 'three';
 import { angleDiff, mulberry32, randRange, type Rng } from '../core/math';
 import type { MapDef } from './mapDefs';
@@ -206,6 +224,14 @@ export class CityWorld {
       asphaltLot: std({ map: asp.map, roughness: 0.9 }),
       field: std({ map: concreteTexture(), roughness: 1 }),
     };
+    const th = this.map.locale?.theme;
+    if (th) {
+      tintGround(grass, th.ground, th.groundMix);
+      byKey.field.color.set(th.field);
+      for (const k of ['apartment', 'house', 'modern', 'school', 'stone'] as const) byKey[k].color.set(th.facade);
+      byKey.tileRoof.color.set(th.roof);
+      byKey.hedge.color.setRGB(byKey.hedge.color.r * th.leaf[0], byKey.hedge.color.g * th.leaf[1], byKey.hedge.color.b * th.leaf[2]);
+    }
     const lampHead = new THREE.MeshStandardMaterial({ color: 0xfff4dd, emissive: 0xffd9a0, emissiveIntensity: 0.2, roughness: 0.4 });
     const lightPool = new THREE.MeshBasicMaterial({
       map: glowTexture('rgba(255,214,150,0.55)', 'rgba(255,190,110,0)'),
@@ -348,6 +374,7 @@ export class CityWorld {
     const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (size / 10), uv.getY(i) * (size / 10));
     const tex = grassTexture();
+    if (this.map.locale) tintGround(tex, this.map.locale.theme.ground, this.map.locale.theme.groundMix);
     tex.anisotropy = this.anisotropy;
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1, color: 0xd6dcc8, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
     const m = new THREE.Mesh(geo, mat);
@@ -369,11 +396,14 @@ export class CityWorld {
       const r = R + rng() * 500;
       const x = cx + Math.cos(a) * r;
       const z = cz + Math.sin(a) * r;
-      const h = 120 + rng() * 260;
+      const th = this.map.locale?.theme;
+      const h = (120 + rng() * 260) * (th?.mountainH ?? 1);
       const w = 260 + rng() * 380;
       const shade = 0.75 + rng() * 0.25;
-      b.setColor(new THREE.Color(0.36 * shade, 0.45 * shade, 0.36 * shade));
-      b.cylinder(x, z, -5, h, w, 12 + rng() * 30, 7, true);
+      const [mr, mg, mb] = th?.mountain ?? [0.36, 0.45, 0.36];
+      b.setColor(new THREE.Color(mr * shade, mg * shade, mb * shade));
+      const top = 12 + rng() * 30;
+      b.cylinder(x, z, -5, h, w, top, 7, true);
     }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true, fog: true });
     const mesh = b.toMesh(mat, { receive: false });
@@ -577,13 +607,28 @@ export class CityWorld {
         const straight = outs.find((c) => c.turn === 'S');
         const right = outs.find((c) => c.turn === 'R');
         if (left) lines.push(`← ${left.to.edge.name.toLocaleUpperCase('tr-TR')}`);
-        if (straight) lines.push('D-200 ↑');
+        const loc = this.map.locale;
+        const far = loc ? destFor(loc, lane.heading) : null;
+        if (straight) lines.push(far ? `${upper(far.name)} ↑` : 'D-200 ↑');
         if (right) lines.push(`${right.to.edge.name.toLocaleUpperCase('tr-TR')} →`);
         if (!lines.length) continue;
         const sLane = lane.path.length - 330;
         buildGantry(RB, e, lane.dir === 1 ? sLane : e.length - sLane, (Math.sign(lane.lateral) || 1) as 1 | -1, lines);
       }
     }
+    // Cones along road-works stretches (on the kerb side, clear of the travel lane)
+    for (const r of this.net.rules.rules) {
+      if (r.kind !== 'roadWorks') continue;
+      const e = r.edge;
+      const outer = e.spec.median / 2 + e.spec.lanes * e.spec.laneWidth;
+      const lat = e.spec.parking > 0 ? outer + 0.6 : e.halfWidth + 0.35;
+      const y = e.spec.parking > 0 ? 0 : CURB_H;
+      for (let s = r.s0 + 4; s < r.s1; s += 8) {
+        const p = ep(e, r.dir === 1 ? s : e.length - s, r.dir * lat, y);
+        RB.ctx.cones.push({ x: p.x, z: p.z, rot: 0, y });
+      }
+    }
+    this.buildDirectionBoards(RB);
     const town = this.map.town;
     if (!town) return;
     for (const e of this.net.edges) {
@@ -599,7 +644,55 @@ export class CityWorld {
           if (!spot) continue;
           const faceH = lane.heading + Math.PI;
           buildPostBoard(RB, spot.x, spot.z, faceH, town.name, 3.4, 1.1, entering ? '#f5d23a' : '#f1efe6', entering ? '#111111' : '#b71c1c');
+          // distance board for traffic leaving town
+          const far = !entering && this.map.locale ? destFor(this.map.locale, lane.heading) : null;
+          const s2 = sc + lane.dir * 120;
+          if (far && s2 > 20 && s2 < e.length - 20) {
+            const p2 = this.pullOntoVerge(e, s2, side * (e.halfWidth + 2.4));
+            if (p2) buildPostBoard(RB, p2.x, p2.z, faceH, `${upper(far.name)} ${far.km} km`, 4, 1, '#1d4fa0', '#ffffff');
+          }
         }
+      }
+    }
+  }
+
+  /** Roadside direction boards on main roads: nearest landmark ahead and the town centre. */
+  private buildDirectionBoards(RB: RoadBuild) {
+    if (!this.map.signedRules) return;
+    let count = 0;
+    const placed: { x: number; z: number }[] = [];
+    for (const e of this.net.edges) {
+      if (e.role !== 'anayol' || e.cls === 'highway' || e.length < 95) continue;
+      for (const lanes of [e.lanesFwd, e.lanesBwd]) {
+        const lane = lanes[0];
+        if (!lane || count >= 36 || lane.endNode.armCount < 3) continue;
+        const fx = Math.sin(lane.heading);
+        const fz = Math.cos(lane.heading);
+        if (placed.some((p) => Math.hypot(p.x - e.cx, p.z - e.cz) < 220)) continue;
+        let best: { text: string; d: number } | null = null;
+        for (const lm of this.map.landmarks) {
+          const dx = lm.x - e.cx;
+          const dz = lm.z - e.cz;
+          const along = dx * fx + dz * fz;
+          const right = -dx * fz + dz * fx;
+          const d = Math.hypot(dx, dz);
+          if (along < 60 || d > 900 || (best && d > best.d)) continue;
+          const name = lm.name.toLocaleUpperCase('tr-TR');
+          const text = Math.abs(right) < along * 0.5 ? `↑ ${name}` : right > 0 ? `${name} →` : `← ${name}`;
+          best = { text, d };
+        }
+        if (!best && this.map.locale) {
+          const far = destFor(this.map.locale, lane.heading);
+          best = { text: `↑ ${far ? upper(far.name) : `${upper(this.map.locale.province.name)} MERKEZ`}`, d: 0 };
+        }
+        if (!best) continue;
+        const side = Math.sign(lane.lateral) || 1;
+        const sl = e.length - 38;
+        const spot = this.pullOntoVerge(e, lane.dir === 1 ? sl : e.length - sl, side * (e.halfWidth + 1.9));
+        if (!spot) continue;
+        buildPostBoard(RB, spot.x, spot.z, lane.heading + Math.PI, best.text, 2.8, 0.8, '#1d4fa0', '#ffffff', CURB_H);
+        placed.push({ x: e.cx, z: e.cz });
+        count++;
       }
     }
   }
@@ -680,6 +773,9 @@ export class CityWorld {
       for (const side of [-1, 1] as const) {
         for (let a = 10 + 2.9; a < e.length - 10; a += 5.8) {
           if (e.zebras.some((z) => Math.abs(z - a) < 7)) continue;
+          const rdir = e.oneway !== 0 ? e.oneway : side;
+          const rs = rdir === 1 ? a : e.length - a;
+          if (rulesAt(this.net.rules, e, rdir, rs).some((r) => r.kind === 'noParking' || r.kind === 'noStopping' || r.kind === 'roadWorks')) continue;
           const p = ep(e, a, side * (outer + s.parking / 2 - 0.1), 0);
           // parked facing the legal travel direction of that side
           let heading = side === 1 ? e.heading : e.heading + Math.PI;
@@ -903,6 +999,17 @@ export class CityWorld {
         }
       }
     }
+    // Priority, restriction and warning signs from the rule plan
+    for (const sp of net.rules.spots) {
+      const lane = sp.lane;
+      const e = lane.edge;
+      const side = Math.sign(lane.lateral) || 1;
+      const p = this.pullOntoVerge(e, lane.dir === 1 ? sp.s : e.length - sp.s, side * (e.halfWidth + 1.1), occupied);
+      if (!p) continue;
+      place(sp.kind, p.x, p.z, lane.heading + Math.PI);
+      occupied.push(p);
+    }
+
     // Hospital sign near hospital landmark, kept off the carriageway
     for (const lm of this.map.landmarks) {
       if (lm.id !== 'hastane') continue;
@@ -956,8 +1063,11 @@ export class CityWorld {
     const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
     const rng = mulberry32(99);
     const tiles = new Map<string, TreeInst[]>();
+    const th = this.map.locale?.theme;
+    const pick = mulberry32(4711);
     for (const t of trees) {
-      const k = `${Math.floor(t.x / TILE)}:${Math.floor(t.z / TILE)}:${t.kind}`;
+      const kind = th && t.kind === 'round' && pick() < th.conifer ? 'pine' : t.kind;
+      const k = `${Math.floor(t.x / TILE)}:${Math.floor(t.z / TILE)}:${kind}`;
       let l = tiles.get(k);
       if (!l) tiles.set(k, (l = []));
       l.push(t);
@@ -998,12 +1108,13 @@ export class CityWorld {
       const col = new THREE.Color();
       list.forEach((t, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot);
-        m.compose(new THREE.Vector3(t.x, t.y ?? 0, t.z), q, new THREE.Vector3(t.s, t.s, t.s));
+        m.compose(new THREE.Vector3(t.x, t.y ?? 0, t.z), q, new THREE.Vector3().setScalar(t.s * (th?.treeScale ?? 1)));
         tm.setMatrixAt(i, m);
         cm.setMatrixAt(i, m);
         const base = kind === 'round' ? [0.3, 0.5, 0.2] : kind === 'cypress' ? [0.16, 0.32, 0.16] : [0.18, 0.36, 0.2];
         const v = 0.8 + rng() * 0.4;
-        col.setRGB(base[0] * v * (0.9 + rng() * 0.25), base[1] * v, base[2] * v);
+        const [lr, lg, lb] = th?.leaf ?? [1, 1, 1];
+        col.setRGB(base[0] * v * (0.9 + rng() * 0.25) * lr, base[1] * v * lg, base[2] * v * lb);
         cm.setColorAt(i, col);
       });
       tm.castShadow = true;
@@ -1130,7 +1241,7 @@ export class CityWorld {
 
   private buildSignBoards(boards: BuildCtx['signBoards']) {
     for (const s of boards) {
-      const t = textTexture(s.text, { w: Math.round(s.w * 48), h: Math.round(s.h * 48), bg: s.bg, fg: s.fg });
+      const t = textTexture(localizeBoard(s.text, this.map.locale), { w: Math.round(s.w * 48), h: Math.round(s.h * 48), bg: s.bg, fg: s.fg });
       const mat = new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.05, roughness: 0.6 });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat);
       mesh.position.set(s.x, s.y, s.z);

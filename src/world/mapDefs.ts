@@ -22,6 +22,8 @@ export type LineDef = {
   oneway?: 1 | -1;
   /** Speed limit override (km/h). */
   limit?: number;
+  /** Main / side road override (default: avenues and above are main roads). */
+  role?: 'anayol' | 'tali';
 };
 
 export type District =
@@ -84,6 +86,12 @@ export type MapDef = {
   town?: { rect: Rect; name: string };
   landmarks: Landmark[];
   spawn: { x: number; z: number; heading: number };
+  /** Convert minor crossings on main roads into unsignalized priority junctions. */
+  priorityJunctions?: boolean;
+  /** Place enforceable signed rules (turn bans, no overtaking, road works …). */
+  signedRules?: boolean;
+  /** Chosen province and its regional theme. */
+  locale?: import('./provinces').Locale;
   /** Ambient car population multiplier. */
   trafficScale: number;
 };
@@ -123,7 +131,7 @@ export const CITY_MAP: MapDef = {
     { pos: 100, cls: 'oneway', name: 'Gazi Caddesi', oneway: -1, from: -440, to: 470 },
     { pos: 210, cls: 'residential', name: 'Papatya Sokak', from: -440, to: 470, gaps: [[-320, -200]] },
     { pos: 320, cls: 'avenue', name: 'Cumhuriyet Caddesi', from: CITY_N, to: CITY_S },
-    { pos: 440, cls: 'street', name: 'Zafer Caddesi', from: CITY_N, to: HW_S },
+    { pos: 440, cls: 'street', name: 'Zafer Caddesi', from: CITY_N, to: HW_S, role: 'anayol' },
     { pos: 570, cls: 'residential', name: 'Çınar Sokak', from: -440, to: 470 },
     { pos: CITY_E, cls: 'boulevard', name: 'Kuşak Yolu Doğu', from: CITY_N, to: CITY_S },
     { pos: HW_E, cls: 'highway', name: 'D-200 Çevre Yolu', from: HW_N, to: HW_S },
@@ -131,7 +139,7 @@ export const CITY_MAP: MapDef = {
   ew: [
     { pos: HW_N, cls: 'highway', name: 'D-200 Çevre Yolu', from: HW_W, to: HW_E },
     { pos: CITY_N, cls: 'boulevard', name: 'Kuşak Yolu Kuzey', from: CITY_W, to: CITY_E },
-    { pos: -440, cls: 'street', name: 'Karanfil Caddesi', from: HW_W, to: CITY_E },
+    { pos: -440, cls: 'street', name: 'Karanfil Caddesi', from: HW_W, to: CITY_E, role: 'anayol' },
     { pos: -320, cls: 'avenue', name: 'Mevlana Caddesi', from: CITY_W, to: CITY_E },
     { pos: -200, cls: 'residential', name: 'Akasya Sokak', from: -500, to: 570, gaps: [[-20, 100]] },
     { pos: -90, cls: 'oneway', name: 'Fatih Caddesi', oneway: 1, from: -500, to: 570 },
@@ -212,6 +220,8 @@ export const CITY_MAP: MapDef = {
     { id: 'cevreyolu', name: 'D-200 Çevre Yolu', x: 200, z: 1166, icon: '🛣️' },
   ],
   spawn: { x: -14.9, z: 200, heading: Math.PI },
+  priorityJunctions: true,
+  signedRules: true,
   trafficScale: 1,
 };
 

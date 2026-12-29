@@ -5,6 +5,7 @@ import { COMPONENTS, COMPONENT_META, type CoachEvent, type Component } from '../
 import type { ObjectiveView } from '../missions/mission';
 import type { NavInstruction } from '../missions/navigator';
 import type { HudMode } from '../core/settings';
+import { fmtGap, followState } from '../coach/following';
 
 const SEV_ICON: Record<string, string> = { positive: '✓', info: 'i', minor: '!', major: '!!', critical: '✖' };
 
@@ -16,7 +17,7 @@ const ARROW_SVG: Record<string, string> = {
   '': '<svg viewBox="0 0 48 48"><circle cx="24" cy="20" r="8" fill="currentColor"/><path d="M24 44 12 24h24z" fill="currentColor"/></svg>',
 };
 
-export type ScanView = { mirrorL: number; mirrorR: number; mirrorRear: number; shoulderL: number; shoulderR: number; sinceAny: number; glance: string };
+export type ScanView = { mirrorL: number; mirrorR: number; mirrorRear: number; shoulderL: number; shoulderR: number; sinceAny: number; glance: string; need?: { label: string; done: boolean } | null };
 
 /** In-drive heads-up display (DOM). */
 export class Hud {
@@ -46,6 +47,9 @@ export class Hud {
   private hintBar: HTMLElement;
   private conditionsEl: HTMLElement;
   private lastMission = '';
+  private chips: HTMLElement;
+  private alertEl: HTMLElement;
+  private chipEls = new Map<string, { el: HTMLElement; html: string }>();
   mode: HudMode = 'full';
   /** False in the experiment's control condition: no score, coaching feed or scan coaching. */
   private feedback = true;
@@ -81,7 +85,8 @@ export class Hud {
     // ——— mission panel ———
     this.mission = el('div', { class: 'mission panel' });
     this.meterEl = el('div', { class: 'meter hidden' });
-    this.root.append(el('div', { class: 'hud-tl' }, [this.mission, this.meterEl]));
+    this.chips = el('div', { class: 'hud-chips' });
+    this.root.append(el('div', { class: 'hud-tl' }, [this.mission, this.meterEl, this.chips]));
 
     // ——— live scores + stats ———
     this.scores = el('div', { class: 'scores panel hidden' });
@@ -116,7 +121,8 @@ export class Hud {
     this.toasts = el('div', { class: 'toasts' });
     this.stim = el('div', { class: 'stimulus hidden' });
     this.crashFlash = el('div', { class: 'crash-flash' });
-    this.root.append(this.toasts, this.stim, this.crashFlash);
+    this.alertEl = el('div', { class: 'fcw-alert hidden' });
+    this.root.append(this.toasts, this.stim, this.crashFlash, this.alertEl);
     this.hintBar = el('div', { class: 'hint-bar', html: '' });
     this.root.append(this.hintBar);
     this.fpsEl = el('div', { class: 'fps hidden' });
@@ -161,19 +167,50 @@ export class Hud {
   }
 
   /** Bottom hint line (built from the current key bindings). */
+  private lastHints = '';
   setHints(html: string) {
-    if (this.hintBar.innerHTML !== html) this.hintBar.innerHTML = html;
+    if (this.lastHints !== html) {
+      this.lastHints = html;
+      this.hintBar.innerHTML = html;
+    }
   }
 
-  setHeadway(sec: number | null, wet: boolean) {
-    if (sec == null || sec > 6) {
+  /** Following gap in metres against the required gap. */
+  setHeadway(gap: number | null, need: number | null) {
+    if (gap == null || need == null) {
       this.headway.classList.add('hidden');
       return;
     }
-    const need = wet ? 4 : 2;
-    const tone = sec < need * 0.5 ? 'bad' : sec < need ? 'warn' : 'good';
+    const tone = followState(gap, need);
+    const span = need * 1.5;
     this.headway.className = `headway panel ${tone}`;
-    this.headway.innerHTML = `<span>Takip</span><b>${sec.toFixed(1)} sn</b><div class="hw-bar"><i style="width:${Math.min(100, (sec / (need * 1.5)) * 100)}%"></i><em style="left:${(need / (need * 1.5)) * 100}%"></em></div>`;
+    this.headway.innerHTML = `<span>Takip</span><b>${fmtGap(Math.max(0, gap))} m</b><small>gerekli ${fmtGap(need)} m</small><div class="hw-bar"><i style="width:${Math.max(0, Math.min(100, (gap / span) * 100))}%"></i><em style="left:${(need / span) * 100}%"></em></div>`;
+  }
+
+  /** Small info chip below the mission panel (road role, ghost delta, assists). null hides it. */
+  setChip(id: string, html: string | null, tone = '') {
+    let c = this.chipEls.get(id);
+    if (html == null) {
+      c?.el.remove();
+      this.chipEls.delete(id);
+      return;
+    }
+    if (!c) {
+      c = { el: el('div', { 'data-chip': id }), html: '' };
+      this.chipEls.set(id, c);
+      this.chips.append(c.el);
+    }
+    const cls = `hud-chip panel ${tone}`;
+    if (c.el.className !== cls) c.el.className = cls;
+    if (c.html !== html) {
+      c.html = html;
+      c.el.innerHTML = html;
+    }
+  }
+
+  clearChips() {
+    this.chips.innerHTML = '';
+    this.chipEls.clear();
   }
 
   setNav(n: NavInstruction | null) {
@@ -256,6 +293,15 @@ export class Hud {
     setTimeout(() => t.remove(), ms + 400);
   }
 
+  /** Collision-assist banner. */
+  alert(text: string | null) {
+    this.alertEl.classList.toggle('hidden', !text);
+    if (text && this.alertEl.dataset.text !== text) {
+      this.alertEl.dataset.text = text;
+      this.alertEl.textContent = text;
+    }
+  }
+
   stimulus(text: string | null) {
     this.stim.classList.toggle('hidden', !text);
     this.stim.textContent = text ?? '';
@@ -277,10 +323,10 @@ export class Hud {
       part.style.fillOpacity = String(0.12 + a * 0.75);
       part.classList.toggle('now', s.glance === k);
     }
-    const since = s.sinceAny;
-    const tone = since < 10 ? 'good' : since < 20 ? 'warn' : 'bad';
+    const tone = s.need ? (s.need.done ? 'good' : 'warn') : '';
+    const label = s.need ? (s.need.done ? `${s.need.label}: ayna ✓` : `${s.need.label}: aynaya bak`) : 'Ayna: gerektiğinde bak';
     const cap = (a: Parameters<typeof promptPlain>[0]) => promptPlain(a);
-    this.scanText.innerHTML = `<span class="${tone}">Son ayna: ${since > 900 ? '—' : Math.round(since) + ' sn'}</span><small>${esc(cap('mirrorL'))} sol · ${esc(cap('mirrorRear'))} dikiz · ${esc(cap('mirrorR'))} sağ</small>`;
+    this.scanText.innerHTML = `<span class="${tone}">${esc(label)}</span><small>${esc(cap('mirrorL'))} sol · ${esc(cap('mirrorRear'))} dikiz · ${esc(cap('mirrorR'))} sağ</small>`;
   }
 
   crash(strength: number) {
