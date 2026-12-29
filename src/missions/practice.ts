@@ -7,6 +7,22 @@ import type { MissionDef, MissionHost, Step } from './mission';
 /** Measurements of the current practice drive, read when it ends. */
 export const practiceRun: { stress: StressStats | null; phases: number } = { stress: null, phases: 0 };
 
+/** An unfinished patience run (abandoned or never reaching the junction) is scored only after a collision. */
+export function stressScorable(success: boolean, s: StressStats | null): s is StressStats {
+  return !!s && (success || s.collisions > 0);
+}
+
+/** Keep the lights ahead green: the empty practice road must not punish driving on. */
+function greenWave(step: Step): Step {
+  return {
+    ...step,
+    start(h, c) {
+      for (const n of h.net.nodes) if (n.signalized) for (const d of ['N', 'E', 'S', 'W'] as const) if (n.arms[d]) h.signals.override(n, d, 'green');
+      step.start?.(h, c);
+    },
+  };
+}
+
 /** Long multi-lane approach to a signalised junction, preferably with a no-overtaking stretch. */
 export function stressLane(net: RoadNetwork): Lane | null {
   const c = net.lanes.filter((l) => l.index === 0 && l.edge.cls === 'boulevard' && l.edge.spec.lanes >= 2 && l.path.length > 500 && l.endNode.signalized && l.outs.some((o) => o.turn === 'S'));
@@ -172,7 +188,7 @@ export function practiceMissions(reaction: (kmh: number, title: string) => Step)
     {
       id: 'psy-brake', title: 'Fren Tepkisi', subtitle: 'Alıştırma · tepki hızı', description: 'Üç ani uyarıya frenle tepki.', map: 'training', icon: '🦶', difficulty: 1, minutes: 2, category: 'skill', practice: true,
       conditions: { time: 'noon', weather: 'clear', traffic: 0, peds: 0 }, spawn: { x: -240, z: -48, heading: Math.PI / 2 }, skills: ['Tepki'],
-      steps: () => [reaction(30, 'Fren tepkisi 1'), reaction(35, 'Fren tepkisi 2'), reaction(40, 'Fren tepkisi 3')],
+      steps: () => [greenWave(reaction(30, 'Fren tepkisi 1')), reaction(35, 'Fren tepkisi 2'), reaction(40, 'Fren tepkisi 3')],
     },
     {
       id: 'psy-patience', title: 'Sabır ve Stres', subtitle: 'Alıştırma · sakin sürüş', description: 'Yavaş araç, önüne kırma ve uzun kırmızı ışık.', map: 'city', icon: '🧘', difficulty: 2, minutes: 3, category: 'city', practice: true,

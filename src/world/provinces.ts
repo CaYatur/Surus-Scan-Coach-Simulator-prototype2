@@ -176,7 +176,8 @@ export function localizeMap(map: MapDef, code: number): MapDef {
   const locale: Locale = { province: p, theme: t, dest: neighbours(p) };
   if (map.id !== 'city') return { ...map, locale };
   const [a, b] = p.places;
-  const [s1, s2, s3, s4] = t.streets;
+  // A regional street name must not repeat one of the province's own places (Konya: Selçuklu)
+  const [s1, s2, s3, s4] = t.streets.map((s) => (p.places.includes(s) ? 'Çiçek' : s));
   const roads: Record<string, string> = {
     'Cumhuriyet Caddesi': `${a} Caddesi`,
     'Zafer Caddesi': `${b} Caddesi`,

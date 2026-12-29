@@ -104,6 +104,15 @@ export class Environment {
     scene.add(this.stars);
   }
 
+  dispose() {
+    this.envRT?.dispose();
+    this.envRT = null;
+    this.scene.environment = null;
+    this.pmrem.dispose();
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+  }
+
   configure(opts: { shadows: boolean; shadowMapSize: number; drawDistance: number; rainDrops: number }) {
     this.sun.castShadow = opts.shadows;
     if (this.sun.shadow.mapSize.x !== opts.shadowMapSize) {

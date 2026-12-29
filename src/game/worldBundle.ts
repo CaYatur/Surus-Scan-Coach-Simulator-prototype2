@@ -49,7 +49,16 @@ export class WorldBundle {
 
   /** Release GPU buffers of a world that is being replaced. */
   dispose() {
-    this.scene.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.env.dispose();
+    // Disposing a shared geometry or texture is safe: three.js uploads it again when next drawn.
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      for (const mat of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) {
+        for (const v of Object.values(mat)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
+        mat.dispose();
+      }
+    });
   }
 
   applyQuality(q: QualityProfile) {
