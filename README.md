@@ -168,7 +168,7 @@ Gamepad: sol çubuk direksiyon, RT gaz, LT fren, B el freni, LB/RB sinyal, sağ 
 
 ## VR modu (WebXR)
 
-Siteyi Oculus Quest 2 gibi WebXR destekleyen bir gözlüğün tarayıcısında **HTTPS** üzerinden açın ve ana menüden, **Ayarlar → VR** sekmesinden ya da duraklatma menüsünden **VR'a gir** seçeneğini kullanın. Bu seçenek yalnızca `immersive-vr` destekleyen gözlük tarayıcılarında ve bilgisayarlarda görünür; telefon ve tabletlerde gösterilmez. Kod `src/vr/` altındadır.
+Siteyi WebXR destekleyen bir tarayıcıda **HTTPS** üzerinden açın. **Ayarlar → VR** sekmesi her platformda bulunur; konfor, kontrol ve performans ayarları buradan yapılır. Tarayıcı `immersive-vr` destekliyorsa (Oculus Quest 2, PC VR, destekleyen telefonlar) **VR'a gir** seçeneği bu sekmede, ana menüde ve duraklatma menüsünde çalışır. Destek yoksa sekmedeki düğme kapalı kalır ve ne gerektiği açıklanır. Kod `src/vr/` altındadır.
 
 - Sürücü koltuğuna oturan, aracı izleyen kamera; görüşü ortalama, konfor karartması (kapalı / hafif / güçlü) ve ufuk kilidi.
 - Ana menü, serbest sürüş, görevler, ayarlar, duraklatma, harita, görev panosu ve oturum raporu VR içinde açılır.
@@ -194,7 +194,16 @@ Siteyi Oculus Quest 2 gibi WebXR destekleyen bir gözlüğün tarayıcısında *
 | Harita, görev panosu, aracı şeride alma, silecek | Duraklatma menüsü |
 | Menüler | İşaret edip tetik; çubukla gezinme, A onay, B geri |
 
-VR modu tarayıcıda taklit edilen bir Quest 2 (IWER) ile denendi; gerçek gözlükte henüz test edilmedi. İl seçimi, çarpışma asistanı, hayalet araç ve yol önceliği bilgileri VR içinde de vardır. Psikoteknik alıştırma alanı, levha tanıma testi, profil oluşturma, ayrıntılı rapor ve dışa aktarma için VR dışındaki arayüz kullanılır.
+### Telefonla VR (Cardboard tipi gözlük)
+
+VR kumandası bulunmadığında kontroller şöyledir:
+
+- **Bluetooth oyun kumandası:** VR açıkken de bağlanabilir; bağlanma ve kopma VR içinde bildirilir. Kopunca sürüş duraklatılır. Düzen yukarıdaki tabloyla aynıdır. Ek olarak LB/RB sinyal, Start duraklatma, Select görüşü ortalama, yön tuşu yukarı hız sabitleyici, yön tuşu aşağı debriyajdır.
+- **Menüler:** kumanda (çubuk veya yön tuşları, A onay, B geri), ekrana dokunma / gözlük tuşu ya da bir öğeye yaklaşık 1,5 saniye bakma. Bakarak seçme ayarlardan kapatılabilir.
+- Kumanda yokken sürüş ekranında dokunmak duraklatma menüsünü açar. Sürmek için kumanda gerekir.
+- Telefonlarda varsayılan olarak en hafif **Telefon** performans profili seçilir.
+
+VR modu tarayıcıda taklit edilen bir Quest 2 (IWER) ve taklit telefon VR'ı ile denendi; gerçek gözlükte veya telefonda henüz test edilmedi. İl seçimi, çarpışma asistanı, hayalet araç ve yol önceliği bilgileri VR içinde de vardır. Psikoteknik alıştırma alanı, levha tanıma testi, profil oluşturma, ayrıntılı rapor ve dışa aktarma için VR dışındaki arayüz kullanılır.
 
 ## Proje yapısı
 

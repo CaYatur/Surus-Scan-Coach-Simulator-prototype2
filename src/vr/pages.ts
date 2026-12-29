@@ -18,7 +18,8 @@ import { C, box, para, text, tone } from './canvas';
 import { controlsTable } from './controls';
 import { cleanText } from './feedback';
 import type { Page, VrMenu, Widget } from './menu';
-import type { VrSettings } from './settings';
+import { VR_PERF_LABEL, type VrPerf, type VrSettings } from './settings';
+import { gamepadTable } from './device';
 
 export interface PageHost {
   menu: VrMenu;
@@ -36,6 +37,8 @@ export interface PageHost {
   changed(): void;
   bigMap(c: HTMLCanvasElement): ((x: number, y: number) => boolean) | null;
   clearTarget(): void;
+  /** No XR controllers: a standard gamepad or gaze is used. */
+  fallback?(): boolean;
 }
 
 const LAST_CFG = 'ssc-last-config';
@@ -324,7 +327,7 @@ export class VrPages {
           { id: 'horizon', label: 'Ufuk kilidi', value: onOff(v.horizonLock), press: () => set({ horizonLock: !v.horizonLock }) },
           { id: 'haptics', label: 'Titreşim', value: onOff(v.haptics), press: () => set({ haptics: !v.haptics }) },
           { id: 'sens', label: 'Baş kontrolü hassasiyeti', value: ['Düşük', 'Normal', 'Yüksek'][sens.indexOf(nearest(sens, v.headSensitivity))], press: (d) => set({ headSensitivity: cycle(sens, nearest(sens, v.headSensitivity), d) }) },
-          { id: 'perf', label: 'Performans profili', value: v.perf === 'quest' ? 'Quest 2' : 'Dengeli', press: () => set({ perf: v.perf === 'quest' ? 'balanced' : 'quest' }) },
+          { id: 'perf', label: 'Performans profili', value: VR_PERF_LABEL[v.perf], press: (d) => set({ perf: cycle<VrPerf>(['phone', 'quest', 'balanced'], v.perf, d) }) },
         ];
       } else if (this.tab === 'drive') {
         const tr = { auto: 'Otomatik', selector: 'Vites seçici', manual: 'Manuel' } as const;
@@ -352,6 +355,7 @@ export class VrPages {
           { id: 'guide', label: 'Yol rehber çizgisi', value: onOff(s.routeGuideLine), press: () => settings.update({ routeGuideLine: !s.routeGuideLine }) },
           { id: 'hud', label: 'Kokpit göstergesi', value: onOff(v.hud), press: () => set({ hud: !v.hud }) },
         ];
+        if (this.h.fallback?.()) rows.push({ id: 'gaze', label: 'Bakarak seçme', value: onOff(v.gaze), press: () => set({ gaze: !v.gaze }) });
         if (!experiment.active) {
           rows.push(
             { id: 'hints', label: 'Canlı koçluk uyarıları', value: onOff(s.liveCoachHints), press: () => settings.update({ liveCoachHints: !s.liveCoachHints }) },
@@ -366,14 +370,15 @@ export class VrPages {
         subtitle: this.tab === 'vr' ? 'Performans profilindeki çözünürlük değişimi VR yeniden açılınca uygulanır' : ' ',
         back,
         focus: rows[0].id,
-        widgets: [...this.tabs([['vr', 'VR ve konfor'], ['drive', 'Sürüş'], ['other', 'Ses ve gösterge'], ...(experiment.active ? [] : [['assist', 'Asistanlar'] as [string, string]])], this.tab, (k) => (this.tab = k)), ...this.rows(rows, 244, 72), this.backBtn(back)],
+        widgets: [...this.tabs([['vr', 'VR ve konfor'], ['drive', 'Sürüş'], ['other', 'Ses ve gösterge'], ...(experiment.active ? [] : [['assist', 'Asistanlar'] as [string, string]])], this.tab, (k) => (this.tab = k)), ...this.rows(rows, rows.length > 7 ? 236 : 244, rows.length > 7 ? 64 : 72), this.backBtn(back)],
       };
     });
   }
 
   help(back: () => void) {
     this.go(() => {
-      const rows = controlsTable(this.h.vr.steerMode, settings.get().transmission === 'manual');
+      const manual = settings.get().transmission === 'manual';
+      const rows = this.h.fallback?.() ? gamepadTable(manual) : controlsTable(this.h.vr.steerMode, manual);
       return {
         id: 'help',
         title: 'Kontroller',

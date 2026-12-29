@@ -72,6 +72,8 @@ export class Input {
   enabled = true;
   /** External input (VR controllers) merged into every frame. */
   external: ((f: FrameInput, dt: number) => void) | null = null;
+  /** The external source reads the gamepad itself. */
+  ignoreGamepad = false;
 
   markActive() {
     this.lastActivity = performance.now();
@@ -175,7 +177,7 @@ export class Input {
 
     // ——— Gamepad / wheel ———
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    const pad = Array.from(pads).find((p) => p && p.connected) ?? null;
+    const pad = this.ignoreGamepad ? null : (Array.from(pads).find((p) => p && p.connected) ?? null);
     if (pad) {
       const btn = (i: number) => pad.buttons[i]?.pressed ?? false;
       const val = (i: number) => pad.buttons[i]?.value ?? 0;

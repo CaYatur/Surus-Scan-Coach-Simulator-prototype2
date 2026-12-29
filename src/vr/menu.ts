@@ -53,6 +53,20 @@ export class VrMenu {
   readonly panel = new CanvasPanel(MENU_W, MENU_H, 1.6, true);
   page: Page | null = null;
   focus: string | null = null;
+  /** Footer hint and a short notice, set by the manager. */
+  hint = 'Tetik: seç   ·   Çubuk: gezin   ·   A: onayla   ·   B: geri';
+  notice = '';
+
+  setFooter(hint: string, notice: string) {
+    if (hint === this.hint && notice === this.notice) return;
+    this.hint = hint;
+    this.notice = notice;
+    this.draw();
+  }
+
+  target(x: number, y: number): Widget | null {
+    return this.page ? hitTest(this.page.widgets, x, y) : null;
+  }
   private build: (() => Page) | null = null;
 
   get open() {
@@ -170,7 +184,7 @@ export class VrMenu {
         drawIcon(g, 'chevron-right', w.x + w.w * 0.96, cy, 32, C.dim);
       }
     }
-    text(g, 'Tetik: seç   ·   Çubuk: gezin   ·   A: onayla   ·   B: geri', MENU_W / 2, MENU_H - 32, 22, C.dim, 400, 'center');
+    text(g, this.notice || this.hint, MENU_W / 2, MENU_H - 32, 22, this.notice ? C.accent : C.dim, this.notice ? 600 : 400, 'center', MENU_W - 80);
     this.panel.commit();
   }
 }
