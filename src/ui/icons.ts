@@ -19,7 +19,7 @@ const GLYPH_SRC =
 const GLYPH_RE = new RegExp(GLYPH_SRC, 'gu');
 const HAS_RE = /[←-⯿〰〽㊗㊙\u{1F000}-\u{1FAFF}]/u;
 
-const SKIP = 'svg, script, style, textarea, kbd, .stimulus, [data-keep-glyphs]';
+const SKIP = 'svg, script, style, textarea, kbd, .stimulus, .psy-stage, [data-keep-glyphs]';
 /** Headings and tabs read better without a decorative leading icon. */
 const PLAIN_LEAD = 'h1, h2, h3, h4, .tabs-big button, .radio-card b, .radio-card strong';
 
@@ -81,7 +81,7 @@ function convert(node: Text) {
     const before = text.slice(pos, at);
     const leading = !node.previousSibling && text.slice(0, at).trim() === '';
     // Arrows inside sentences are ordinary punctuation.
-    if (ARROWS[g] && !alone && !leading) continue;
+    if (ARROWS[g] && !alone && (!leading || /^\s*[←-↓]/.test(text.slice(at + g.length)))) continue;
     changed = true;
     const base = String.fromCodePoint(g.codePointAt(0) ?? 0);
     pos = at + g.length;

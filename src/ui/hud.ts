@@ -296,7 +296,10 @@ export class Hud {
   /** Collision-assist banner. */
   alert(text: string | null) {
     this.alertEl.classList.toggle('hidden', !text);
-    if (text && this.alertEl.textContent !== text) this.alertEl.textContent = text;
+    if (text && this.alertEl.dataset.text !== text) {
+      this.alertEl.dataset.text = text;
+      this.alertEl.textContent = text;
+    }
   }
 
   stimulus(text: string | null) {

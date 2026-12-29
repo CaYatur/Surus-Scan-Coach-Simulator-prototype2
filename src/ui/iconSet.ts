@@ -246,6 +246,7 @@ export const ICONS: Record<string, string> = {
 
 /** Emoji / symbol (without variation selector) → icon name. */
 export const GLYPH_ICON: Record<string, string> = {
+  "🦶": "footprints",
   "🚗": "car", "🚙": "car", "🚓": "car", "🚕": "car-taxi-front", "🚌": "bus", "🚚": "truck",
   "🚛": "truck", "🚒": "truck", "🏍": "bike", "🚲": "bike", "🛵": "bike", "🚑": "ambulance",
   "🚜": "tractor", "🚆": "train-front", "🚇": "train-front", "🚂": "train-front", "✈": "plane", "⚓": "anchor",
